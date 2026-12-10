@@ -5,8 +5,11 @@
 
 use std::f32::consts::PI;
 
-use eframe::egui::{self, Align, Color32, Layout, RichText, Sense, Ui, Vec2};
+use std::sync::Arc;
 
+use eframe::egui::{self, Align, Color32, Layout, RichText, Sense, Slider, Ui, Vec2};
+
+use crate::gui::colormaps::PaletteKind;
 use crate::gui::waterfall::{WaterfallConfig, WaterfallWidget};
 
 /// How the two panes are arranged.
@@ -48,6 +51,7 @@ pub struct DualWaterfall {
     /// Shared scroll / range applied to both panes each frame.
     scroll_back: usize,
     dynamic_range_db: f32,
+    pub palette: PaletteKind,
     demo_phase: f32,
     pub demo_when_idle: bool,
     db_scratch_a: Vec<f32>,
@@ -73,6 +77,7 @@ impl DualWaterfall {
             markers: Vec::new(),
             scroll_back: 0,
             dynamic_range_db,
+            palette: PaletteKind::default(),
             demo_phase: 0.0,
             demo_when_idle: true,
             db_scratch_a: vec![0.0; n],
@@ -85,6 +90,24 @@ impl DualWaterfall {
     pub fn push_pair(&mut self, raw: &[f32], den: &[f32]) {
         self.raw.push_samples(raw);
         self.den.push_samples(den);
+    }
+
+    pub fn set_palette(&mut self, kind: PaletteKind) {
+        if self.palette == kind {
+            return;
+        }
+        self.palette = kind;
+        let map: Arc<dyn crate::gui::waterfall::ColorMap> = Arc::from(kind.as_map());
+        self.raw.set_colormap(Arc::clone(&map));
+        self.den.set_colormap(map);
+    }
+
+    pub fn set_dynamic_range_db(&mut self, db: f32) {
+        self.dynamic_range_db = db.clamp(20.0, 120.0);
+    }
+
+    pub fn dynamic_range_db(&self) -> f32 {
+        self.dynamic_range_db
     }
 
     fn push_demo_pair(&mut self) {
@@ -272,9 +295,44 @@ impl DualWaterfall {
                 }
             }
             ui.separator();
+            ui.label("Palette");
+            // Diff paints its own magenta |ΔdB| ramp — palette does not apply.
+            let palette_enabled = self.layout != DualLayout::Diff;
+            ui.add_enabled_ui(palette_enabled, |ui| {
+                for kind in PaletteKind::ALL {
+                    let tip = if palette_enabled {
+                        kind.id()
+                    } else {
+                        "Palette applies to Side by side / Stacked only"
+                    };
+                    if ui
+                        .selectable_label(self.palette == kind, kind.label())
+                        .on_hover_text(tip)
+                        .clicked()
+                    {
+                        self.set_palette(kind);
+                    }
+                }
+            });
+        });
+        ui.horizontal(|ui| {
+            ui.label("Range (dB)");
+            let mut db = self.dynamic_range_db;
+            if ui
+                .add(Slider::new(&mut db, 20.0..=120.0).suffix(" dB"))
+                .changed()
+            {
+                self.set_dynamic_range_db(db);
+            }
+            ui.separator();
+            let palette_note = if self.layout == DualLayout::Diff {
+                "diff magenta"
+            } else {
+                self.palette.label()
+            };
             ui.weak(format!(
-                "shared range {:.0} dB · scroll {} · wheel/drag sync both",
-                self.dynamic_range_db, self.scroll_back
+                "{palette_note} · scroll {} · wheel/drag sync both · #73",
+                self.scroll_back
             ));
         });
         self.paint_markers_legend(ui);

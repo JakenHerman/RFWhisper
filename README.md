@@ -285,8 +285,10 @@ Build without `--features gui` and `rfwhisper gui` exits with a rebuild hint;
 `denoise-live` remains the headless path. The waterfall dock shows synced
 raw | denoised STFTs ([#72](https://github.com/JakenHerman/RFWhisper/issues/72))
 via the egui painter ([#71](https://github.com/JakenHerman/RFWhisper/issues/71) /
-[ADR 0003](./docs/adr/0003-waterfall-renderer.md)); named colormaps are
-[#73](https://github.com/JakenHerman/RFWhisper/issues/73).
+[ADR 0003](./docs/adr/0003-waterfall-renderer.md)) with named palettes
+([#73](https://github.com/JakenHerman/RFWhisper/issues/73) — Viridis / Inferno /
+Greyscale / high-contrast mono; see
+[`docs/img/waterfall-colormaps.png`](./docs/img/waterfall-colormaps.png)).
 
 ### Beta testing
 
