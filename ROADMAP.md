@@ -260,7 +260,7 @@ All CI-enforceable criteria run in `[.github/workflows/basic-ci.yml](./.github/w
 ## Deliverables
 
 - `rfwhisper gui` (native Rust; egui)
-- Waterfall renderer (wgpu or egui painter)
+- Waterfall renderer (egui painter; see [`docs/adr/0003-waterfall-renderer.md`](./docs/adr/0003-waterfall-renderer.md))
 - Metrics panel
 - Screenshots in docs
 
