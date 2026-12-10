@@ -369,8 +369,17 @@ impl MainWindow {
         ui.label("Dock: waterfall");
         ui.separator();
         ui.horizontal(|ui| {
+            let src = if self.session.is_some() {
+                if self.telemetry.bypass {
+                    "live output (BYPASS / raw)"
+                } else {
+                    "live output (DENOISE)"
+                }
+            } else {
+                "idle demo chirp"
+            };
             ui.weak(format!(
-                "STFT {} @ {} Hz · range {:.0} dB · wheel = dynamic range · drag = time scroll · ADR 0003",
+                "{src} · STFT {} @ {} Hz · range {:.0} dB · wheel = range · drag = time · ADR 0003",
                 self.waterfall.ring().config().n_fft,
                 self.waterfall.ring().config().sample_rate,
                 self.waterfall.ring().config().dynamic_range_db
@@ -515,10 +524,12 @@ impl eframe::App for MainWindow {
         }
 
         if let Some(s) = self.session.as_ref() {
+            // Stop the idle chirp as soon as a session is live so it can't
+            // mask (or mix with) the real tap.
+            self.waterfall.demo_when_idle = false;
             self.telemetry = s.telemetry();
             s.drain_monitor(&mut self.monitor_scratch);
             if !self.monitor_scratch.is_empty() {
-                self.waterfall.demo_when_idle = false;
                 self.waterfall.push_samples(&self.monitor_scratch);
             }
             if !self.telemetry.running {

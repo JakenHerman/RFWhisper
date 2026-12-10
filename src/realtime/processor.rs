@@ -987,10 +987,11 @@ fn run_duplex(
                                 .map_err(|e| RealtimeError::Record(e.to_string()))?;
                         }
                     }
-                    // GUI waterfall tap (raw, model-rate). Skip if the UI is
-                    // not draining — overflow just drops oldest samples.
+                    // GUI waterfall tap: A/B-mixed native-rate audio so the
+                    // spectrogram follows what you hear (denoise vs bypass).
+                    // Dual raw/denoised panes are #72. Overflow drops oldest.
                     if let Ok(mut mon) = worker_shared.monitor.lock() {
-                        mon.push(pipe.last_raw());
+                        mon.push(pipe.last_mixed());
                     }
 
                     // Drift guard: if the output ring is past the high-water
