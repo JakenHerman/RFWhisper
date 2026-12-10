@@ -58,7 +58,7 @@ These are **non-negotiable** unless a successful RFC says otherwise.
 | GR DNN integration | **gr-dnn** (ONNX block) for v0.2; custom `gr-rfwhisper` OOT module if needed |
 | Languages | **Rust** (runtime: DSP, realtime audio, CLI, GUI — the `rfwhisper` crate); **C++** (GR blocks); **Python** (ML training / fine-tuning pipeline only — PyTorch stays Python) |
 | Audio I/O | **cpal** (WASAPI / CoreAudio / ALSA / JACK) |
-| UI | native Rust GUI for v0.4 (**egui** default candidate; benchmark against iced; wgpu for waterfalls) |
+| UI | native Rust GUI for v0.4 (**egui** / eframe; waterfalls via egui painter per [ADR 0003](./docs/adr/0003-waterfall-renderer.md); wgpu only if D1/D2 revisit triggers fire) |
 | Packaging | `cargo build --release` single static binary; `.deb/.rpm`/AUR for v1.0; signed `.msi`/`.dmg` for v1.0 |
 | License | **GPLv3-or-later** |
 
@@ -427,9 +427,10 @@ visible and controllable. Your users are hams in noisy shacks, tired operators i
 the field (POTA/SOTA), and contesters who want to see the denoiser pulling weak
 stations out of the mud in real time.
 
-Canonical stack: native Rust GUI for v0.4 — egui is the default candidate; benchmark
-against iced before committing. wgpu (or egui's painter) for waterfalls. The CLI's
-`denoise-live` remains the minimal-dependency path for v0.1.
+Canonical stack: native Rust GUI for v0.4 — egui / eframe. Waterfalls use the egui
+painter (`ColorImage` / textured mesh); see ADR 0003. Spike a custom wgpu pipeline
+only if D1/D2 revisit triggers in that ADR fire. The CLI's `denoise-live` remains
+the minimal-dependency path for v0.1.
 
 Hard constraints:
 - GUI must sustain ≥ 30 fps on reference laptop and ≥ 20 fps on RPi 5 (criterion D1).
