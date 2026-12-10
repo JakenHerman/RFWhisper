@@ -100,7 +100,7 @@ RPi Zero 2 W ships with RNNoise (not DFN3) and has a separate, looser budget.
 | A4  | End-to-end latency (p99)             | `gate_latency_probe` with impulse train                                      | **< 100 ms** on i5-8xxx / M1 / RPi 5                       |
 | A5  | Real-time factor (RTF)               | DFN3 CPU-only on target hardware                                             | **RTF < 0.5** (headroom for other tasks)                   |
 | A6  | No-op sanity (clean in → clean out)  | PESQ / STOI on clean speech                                                  | PESQ drop ≤ 0.3, STOI drop ≤ 0.02                          |
-| A7  | Cross-platform install               | CI matrix build + smoke test                                                 | Green on ubuntu-22.04, macos-13, windows-2022              |
+| A7  | Cross-platform install               | CI matrix build + smoke test                                                 | Green on ubuntu-22.04, macos-15, windows-2022              |
 | A8  | Virtual cable routing docs           | Manual verification checklist                                                | A beginner can get audio routed to WSJT-X in ≤ 10 minutes  |
 
 
