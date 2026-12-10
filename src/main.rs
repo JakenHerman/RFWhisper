@@ -400,7 +400,8 @@ fn cmd_denoise(args: DenoiseArgs) -> Result<(), (u8, String)> {
         profile.name, profile.notch_enable, profile.nn_aggressiveness
     );
     let (raw, sr) = read_mono_strict(&args.input)?;
-    // Pre-NN adaptive notch (#58). Live StreamPipeline insertion is #59.
+    // Pre-NN adaptive notch (#58). Live path uses the same stage inside
+    // StreamPipeline (#59); offline applies it here before process_file.
     let notched = profiles::apply_notch(&profile, &raw, sr);
     let model = resolve_model(&args.model);
     let mut eng = select_engine(&model).map_err(|e| (EXIT_MODEL_FAILURE, e.to_string()))?;

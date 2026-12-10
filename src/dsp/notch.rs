@@ -153,6 +153,10 @@ impl AdaptiveNotch {
     }
 
     /// Process mono PCM at `sample_rate`. When disabled, copies `x` → `out`.
+    ///
+    /// **Sample-accurate:** `out.len() == x.len()` always. Analysis runs every
+    /// `hop` samples; the IIR notches apply immediately (no hop buffering
+    /// delay) so this is safe in [`crate::realtime::pipeline::StreamPipeline`].
     pub fn process(&mut self, x: &[f32], out: &mut Vec<f32>) {
         out.clear();
         if !self.cfg.enable {
@@ -160,12 +164,30 @@ impl AdaptiveNotch {
             return;
         }
         out.reserve(x.len());
-        self.hop_pending.extend_from_slice(x);
         let hop = self.cfg.hop;
         let n_fft = self.cfg.n_fft;
-        while self.hop_pending.len() >= hop {
+        for &s in x {
+            // Apply currently engaged notches first (zero algorithmic delay).
+            let mut y = s;
+            for slot in &mut self.slots {
+                if let Some(bq) = slot.biquad.as_mut() {
+                    let before = y;
+                    y = bq.process_sample(y);
+                    let ratio = before.abs() / y.abs().max(1e-9);
+                    if ratio > 1.0 {
+                        let db = 20.0 * ratio.log10();
+                        slot.atten_db = slot.atten_db * 0.99 + db * 0.01;
+                    }
+                }
+            }
+            out.push(y);
+
+            // Accumulate for spectral analysis.
+            self.hop_pending.push(s);
+            if self.hop_pending.len() < hop {
+                continue;
+            }
             let hop_samples: Vec<f32> = self.hop_pending.drain(..hop).collect();
-            // Slide history: drop `hop`, append new hop.
             if self.history_filled >= n_fft {
                 self.history.copy_within(hop.., 0);
                 self.history[n_fft - hop..].copy_from_slice(&hop_samples);
@@ -176,7 +198,6 @@ impl AdaptiveNotch {
                     .copy_from_slice(&hop_samples[..take]);
                 self.history_filled += take;
                 if take < hop {
-                    // Window now full: shift and place remainder at end.
                     let rest = &hop_samples[take..];
                     self.history.copy_within(rest.len().., 0);
                     let start = n_fft - rest.len();
@@ -187,21 +208,6 @@ impl AdaptiveNotch {
             if self.history_filled >= n_fft {
                 let frame = self.history.clone();
                 self.analyze_and_update(&frame);
-            }
-            for &s in &hop_samples {
-                let mut y = s;
-                for slot in &mut self.slots {
-                    if let Some(bq) = slot.biquad.as_mut() {
-                        let before = y;
-                        y = bq.process_sample(y);
-                        let ratio = before.abs() / y.abs().max(1e-9);
-                        if ratio > 1.0 {
-                            let db = 20.0 * ratio.log10();
-                            slot.atten_db = slot.atten_db * 0.99 + db * 0.01;
-                        }
-                    }
-                }
-                out.push(y);
             }
             self.frames += 1;
         }

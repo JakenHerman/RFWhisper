@@ -10,10 +10,12 @@ First beta. The neural denoiser ships and runs in real time.
 
 ### Added
 
+- **Live adaptive notch in `StreamPipeline`** (#59): profile-driven notch runs
+  sample-accurately before the NN on `denoise-live` / GUI; telemetry shows
+  locked carriers; A/B raw stays pre-notch. Notch stage budget ≤ +5 ms p99.
 - **Mode profiles + adaptive notch** (v0.3 start, #51/#52/#53/#58, C4): ADR 0002
   (pure-Rust gated IIR), `src/dsp/notch.rs`, packaged YAML under `profiles/`,
   `rfwhisper profiles list|show`, and `--profile` on `denoise` / `denoise-live`.
-  Offline `denoise` applies the notch pre-NN; live pipeline wiring is #59.
   See [docs/profiles.md](./docs/profiles.md) for exact local test commands.
 - **Waterfall colormaps** (#73): Viridis (default), Inferno, Greyscale, and
   high-contrast mono with a Range (dB) slider; WCAG AA checks on the mono
