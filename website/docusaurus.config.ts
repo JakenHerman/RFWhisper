@@ -24,7 +24,7 @@ const EDIT_BASE = `https://github.com/${GH_ORG}/${GH_REPO}/edit/master/website/`
 
 const config: Config = {
   title: 'RFWhisper',
-  tagline: 'Real-time AI denoising for ham radio. No cloud. No compromises.',
+  tagline: 'Real-time DeepFilterNet3 noise reduction for ham radio receive audio, on your own computer.',
   favicon: 'img/favicon.svg',
 
   url: SITE_URL,
@@ -117,7 +117,7 @@ const config: Config = {
     announcementBar: {
       id: 'beta-banner',
       content:
-        '📡 RFWhisper <b>v0.1 beta</b> is out — real-time DeepFilterNet3 on your rig audio. <a href="/docs/next/quickstart/#6-help-test-the-beta">Help test it on the air</a>. 73!',
+        'RFWhisper <b>v0.1 beta</b> is out: real-time DeepFilterNet3 on your rig audio, for voice modes. <a href="/docs/next/quickstart/#6-help-test-the-beta">Help test it on the air</a>. 73',
       backgroundColor: '#0d3b66',
       textColor: '#f4f6ff',
       isCloseable: true,
@@ -125,7 +125,7 @@ const config: Config = {
     navbar: {
       title: 'RFWhisper',
       logo: {
-        alt: 'RFWhisper — clean copy from the noisy RF aether',
+        alt: 'RFWhisper logo',
         src: 'img/logo.svg',
         srcDark: 'img/logo-dark.svg',
       },
