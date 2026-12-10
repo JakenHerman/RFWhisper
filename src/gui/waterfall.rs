@@ -25,46 +25,16 @@ pub const DEFAULT_VISIBLE_ROWS: usize = 256;
 /// Default dynamic range below peak, dB.
 pub const DEFAULT_DYNAMIC_RANGE_DB: f32 = 80.0;
 
-/// Maps a normalized magnitude `t ∈ [0, 1]` to an RGBA color (#73 will add more).
+/// Maps a normalized magnitude `t ∈ [0, 1]` to an RGBA color (#73).
 pub trait ColorMap: Send + Sync {
     fn map(&self, t: f32) -> Color32;
 }
 
-/// Simple dark→blue→cyan→yellow→white ramp (good enough until #73).
-#[derive(Debug, Default, Clone, Copy)]
-pub struct DefaultColorMap;
+/// Default waterfall palette — Viridis (#73).
+pub type DefaultColorMap = crate::gui::colormaps::Viridis;
 
-impl ColorMap for DefaultColorMap {
-    fn map(&self, t: f32) -> Color32 {
-        let t = t.clamp(0.0, 1.0);
-        // Piecewise linear stops.
-        let (r, g, b) = if t < 0.25 {
-            let u = t / 0.25;
-            (0.0, 0.0, 0.15 + 0.55 * u)
-        } else if t < 0.5 {
-            let u = (t - 0.25) / 0.25;
-            (0.0, 0.4 * u, 0.7 + 0.3 * u)
-        } else if t < 0.75 {
-            let u = (t - 0.5) / 0.25;
-            (u, 0.4 + 0.6 * u, 1.0 - u)
-        } else {
-            let u = (t - 0.75) / 0.25;
-            (1.0, 1.0, u)
-        };
-        Color32::from_rgb((r * 255.0) as u8, (g * 255.0) as u8, (b * 255.0) as u8)
-    }
-}
-
-/// Deterministic grayscale for snapshot tests.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct GrayColorMap;
-
-impl ColorMap for GrayColorMap {
-    fn map(&self, t: f32) -> Color32 {
-        let v = (t.clamp(0.0, 1.0) * 255.0) as u8;
-        Color32::from_rgb(v, v, v)
-    }
-}
+/// Deterministic grayscale for snapshot tests (#73 greyscale).
+pub type GrayColorMap = crate::gui::colormaps::Greyscale;
 
 /// STFT / ring configuration (renderer-agnostic; ADR 0003).
 #[derive(Debug, Clone)]
@@ -321,7 +291,7 @@ impl FftRing {
         let h = self.cfg.visible_rows;
         let w = self.n_freq;
         let mut pixels = vec![0_u8; h * w * 4];
-        self.render_rgba(&GrayColorMap, &mut pixels);
+        self.render_rgba(&crate::gui::colormaps::Greyscale, &mut pixels);
         ColorImage::from_rgba_unmultiplied([w, h], &pixels)
     }
 }
@@ -351,7 +321,7 @@ impl WaterfallWidget {
         Self {
             rgba: vec![0; n],
             ring,
-            colormap: Arc::new(DefaultColorMap),
+            colormap: Arc::new(crate::gui::colormaps::Viridis),
             texture: None,
             texture_id: texture_id.into(),
             demo_phase: 0.0,

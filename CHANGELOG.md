@@ -10,6 +10,9 @@ First beta. The neural denoiser ships and runs in real time.
 
 ### Added
 
+- **Waterfall colormaps** (#73): Viridis (default), Inferno, Greyscale, and
+  high-contrast mono with a Range (dB) slider; WCAG AA checks on the mono
+  palette; strip preview in `docs/img/waterfall-colormaps.png`.
 - **Dual synced waterfalls** (#72): side-by-side / stacked / diff layouts over
   separate raw + denoised PCM taps, shared scroll + dB range + peak scale,
   shared frequency axis, and accessible notch-marker stubs (pending #59).

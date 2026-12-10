@@ -4,6 +4,7 @@
 //! - [#70](https://github.com/JakenHerman/RFWhisper/issues/70) — v0.4 app shell
 //!   (menu / status / named docks). Waterfall content lands in #71+.
 
+pub mod colormaps;
 pub mod dual_waterfall;
 mod main_window;
 pub mod waterfall;
@@ -87,6 +88,9 @@ mod tests {
         let _ = harness.get_by_label("Dock: waterfall");
         let _ = harness.get_by_label("Dock: waterfall-raw");
         let _ = harness.get_by_label("Dock: waterfall-denoised");
+        let _ = harness.get_by_label("Palette");
+        let _ = harness.get_by_label("Range (dB)");
+        let _ = harness.get_by_label("Viridis");
         let _ = harness.get_by_label("Telemetry");
         let _ = harness.get_by_label("Dock: telemetry");
         let _ = harness.get_by_label("Controls");
