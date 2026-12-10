@@ -10,6 +10,7 @@ pub mod dsp;
 #[cfg(feature = "gui")]
 pub mod gui;
 pub mod models;
+pub mod profiles;
 pub mod realtime;
 pub mod report;
 pub mod samples;

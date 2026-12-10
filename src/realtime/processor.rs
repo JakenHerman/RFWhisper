@@ -56,6 +56,10 @@ pub struct LiveOptions {
     /// Output device: index or part of its name (e.g. "CABLE", "BlackHole").
     pub output: Option<String>,
     pub model: String,
+    /// Mode profile name (`default`, `ssb`, `cw`, …). Logged in telemetry (#53).
+    /// Notch insertion into [`StreamPipeline`] lands in #59; profile still
+    /// selects blocksize overrides and appears on the stderr line.
+    pub profile: String,
     /// Processing block in input-rate samples (the worker waits for this much).
     pub blocksize: usize,
     /// Which input channel carries the receive audio (0 = left / first).
@@ -78,6 +82,7 @@ impl Default for LiveOptions {
             input: None,
             output: None,
             model: "deepfilternet3".into(),
+            profile: "default".into(),
             blocksize: DEFAULT_BLOCKSIZE,
             in_channel: 0,
             bypass: false,
@@ -892,6 +897,7 @@ fn run_duplex(
     } else {
         opts.blocksize
     };
+    let profile_name = opts.profile.clone();
     let debug = std::env::var("RFWHISPER_DEBUG").is_ok();
 
     let host = cpal::default_host();
@@ -1110,10 +1116,10 @@ fn run_duplex(
                     if !quiet {
                         let mode = if pipe.bypass() { "BYPASS " } else { "DENOISE" };
                         eprintln!(
-                            "[{:>5.0}s] {mode} {} | latency ~{lat_ms:.0} ms (devices {dev_ms:.0} \
-                             + buffers {queue_ms:.0} + dsp {dsp_ms:.0}) | proc p50 {p50:.1} ms \
-                             p99 {p99:.1} ms | load {:.0}% | in-drops {} underruns {} \
-                             drift-drops {}",
+                            "[{:>5.0}s] {mode} {} | profile={profile_name} | latency ~{lat_ms:.0} ms \
+                             (devices {dev_ms:.0} + buffers {queue_ms:.0} + dsp {dsp_ms:.0}) | \
+                             proc p50 {p50:.1} ms p99 {p99:.1} ms | load {:.0}% | in-drops {} \
+                             underruns {} drift-drops {}",
                             started.elapsed().as_secs_f64(),
                             pipe.engine_name(),
                             load * 100.0,
@@ -1193,6 +1199,11 @@ fn run_duplex(
         );
         eprintln!("  output: {out_name}  ({sr_out} Hz, {out_channels} ch)");
         eprintln!("  model : {engine_name}  (algorithmic latency {chain_ms:.1} ms)");
+        eprintln!(
+            "  profile: {}  (notch wiring into the live pipeline is #59; \
+             offline `denoise --profile` already applies the notch)",
+            opts.profile
+        );
         if let Some(p) = &opts.record_raw {
             eprintln!("  record raw      → {}", p.display());
         }

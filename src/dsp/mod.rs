@@ -3,6 +3,7 @@
 pub mod features;
 pub mod filter;
 pub mod metrics;
+pub mod notch;
 pub mod resample;
 
 /// Error type for DSP-layer contract violations (bad shapes, empty input, …).

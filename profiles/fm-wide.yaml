@@ -1,0 +1,13 @@
+# WFM recovered audio — longer de-emphasis, wider bandpass.
+name: fm-wide
+nn_aggressiveness: 0.45
+attack_ms: 8.0
+release_ms: 80.0
+notch_enable: true
+notch_bandwidth_hz: 40.0
+notch_detect_snr_db: 18.0
+notch_hold_ms: 100.0
+notch_max_carriers: 3
+audio_bandpass_hz: [30.0, 15000.0]
+deemphasis_us: 75.0
+blocksize_override: null

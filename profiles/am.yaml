@@ -1,0 +1,13 @@
+# AM broadcast / AM voice — moderate denoise, birdie notch on.
+name: am
+nn_aggressiveness: 0.5
+attack_ms: 8.0
+release_ms: 80.0
+notch_enable: true
+notch_bandwidth_hz: 35.0
+notch_detect_snr_db: 20.0
+notch_hold_ms: 120.0
+notch_max_carriers: 3
+audio_bandpass_hz: [100.0, 4500.0]
+deemphasis_us: null
+blocksize_override: null

@@ -1,0 +1,13 @@
+# NBFM recovered audio — de-emphasize before NN (75 µs US / check local).
+name: fm-narrow
+nn_aggressiveness: 0.5
+attack_ms: 5.0
+release_ms: 50.0
+notch_enable: true
+notch_bandwidth_hz: 30.0
+notch_detect_snr_db: 20.0
+notch_hold_ms: 100.0
+notch_max_carriers: 2
+audio_bandpass_hz: [300.0, 3000.0]
+deemphasis_us: 75.0
+blocksize_override: null
