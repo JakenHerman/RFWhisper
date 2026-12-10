@@ -556,6 +556,13 @@ impl eframe::App for MainWindow {
                     ui.label("RFWhisper — local-first AI denoising for ham radio.");
                     ui.label("GPLv3-or-later · rfwhisper.org");
                     ui.separator();
+                    ui.label("Author: Jaken Herman");
+                    ui.hyperlink_to("jakenherman7@gmail.com", "mailto:jakenherman7@gmail.com");
+                    ui.hyperlink_to(
+                        "github.com/JakenHerman/RFWhisper",
+                        "https://github.com/JakenHerman/RFWhisper",
+                    );
+                    ui.separator();
                     ui.label("v0.4 shell (#70) on the v0.1 live path (#18).");
                 });
         }
