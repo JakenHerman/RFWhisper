@@ -36,9 +36,14 @@ permissions:
   pages: write
   id-token: write
 
+# master pushes, tags, the schedule, and dispatches share the "pages" group
+# and never cancel an in-progress deploy. PR builds get a group per PR: GitHub
+# cancels any *pending* run in a group when a newer one queues, so a shared
+# group would let a PR build knock out a queued master deploy. A new push to
+# the same PR cancels that PR's older, now-stale build.
 concurrency:
-  group: "pages"
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.event.pull_request.number) || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   NODE_VERSION: "20"
