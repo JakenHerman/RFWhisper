@@ -3,12 +3,12 @@ name: deploy-docs
 # Build and deploy the Docusaurus documentation site at website/ to GitHub Pages.
 # Public URL: https://rfwhisper.org (CNAME file in website/static/CNAME).
 #
-# - On every push to main: rebuild, resync all generated content (README
+# - On every push to master: rebuild, resync all generated content (README
 #   sections, ROADMAP, GRC → Mermaid, Python docstring API pages), and
 #   publish to gh-pages via the official actions/deploy-pages flow.
 # - On every tagged release (v*.*.*): also run `docusaurus docs:version <tag>`
 #   so release branches get pinned and remain reproducible (the "Next" version
-#   tracks main).
+#   tracks master).
 # - On pull requests: build only (no deploy), to surface broken links, MDX
 #   compile errors, or busted sync scripts before merge.
 #
@@ -22,10 +22,10 @@ name: deploy-docs
 
 on:
   push:
-    branches: [main]
+    branches: [master]
     tags: ['v*.*.*']
   pull_request:
-    branches: [main]
+    branches: [master]
   workflow_dispatch:
   schedule:
     # Nightly rebuild catches drift if upstream dependencies silently change.
@@ -36,9 +36,14 @@ permissions:
   pages: write
   id-token: write
 
+# master pushes, tags, the schedule, and dispatches share the "pages" group
+# and never cancel an in-progress deploy. PR builds get a group per PR: GitHub
+# cancels any *pending* run in a group when a newer one queues, so a shared
+# group would let a PR build knock out a queued master deploy. A new push to
+# the same PR cancels that PR's older, now-stale build.
 concurrency:
-  group: "pages"
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.event.pull_request.number) || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   NODE_VERSION: "20"
@@ -92,7 +97,7 @@ jobs:
       # ------------------------------------------------------------------
       # Version pinning on tag pushes. On `vX.Y.Z`, snapshot the current
       # "Next" docs as a versioned release so older releases have
-      # reproducible docs. Commit back to main.
+      # reproducible docs. Commit back to master.
       # ------------------------------------------------------------------
       - name: Version docs (on tag push)
         if: startsWith(github.ref, 'refs/tags/v')
@@ -103,7 +108,7 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           echo "Versioning docs as $VERSION"
           npm run docusaurus -- docs:version "$VERSION"
-          # Commit back to main so the versioned_docs/ snapshot is preserved.
+          # Commit back to master so the versioned_docs/ snapshot is preserved.
           git config user.name  "rfwhisper-docs-bot"
           git config user.email "docs-bot@users.noreply.github.com"
           git add versioned_docs versioned_sidebars versions.json || true
@@ -111,7 +116,7 @@ jobs:
             echo "No versioned docs changes to commit."
           else
             git commit -m "docs(version): snapshot ${GITHUB_REF_NAME}"
-            git push origin HEAD:main || echo "Push rejected (likely branch protection); human intervention needed."
+            git push origin HEAD:master || echo "Push rejected (likely branch protection); human intervention needed."
           fi
 
       - name: Build site
@@ -146,13 +151,24 @@ jobs:
           retention-days: 14
 
   # ---------------------------------------------------------------------------
-  # Deploy to GitHub Pages. Only on pushes to main / tags / schedule /
-  # workflow_dispatch — never on PRs.
+  # Deploy to GitHub Pages. Only from master (push, schedule, or a manual
+  # dispatch on master) or a v* tag. Never on PRs.
+  #
+  # A workflow_dispatch on any other branch still runs `build` (useful as a
+  # docs check) but skips this job, so a feature branch cannot publish the
+  # live site. The github-pages environment's deployment-branch rules also
+  # block this. The guard turns that rejection into a clean skip and keeps
+  # the site safe if those rules are ever loosened.
+  #
+  # The branch name is hardcoded on purpose: scheduled runs carry no
+  # `github.event.repository`, so `default_branch` is not available there.
   # ---------------------------------------------------------------------------
   deploy:
     name: Deploy to GitHub Pages
     needs: build
-    if: github.event_name != 'pull_request'
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-22.04
     timeout-minutes: 10
 
