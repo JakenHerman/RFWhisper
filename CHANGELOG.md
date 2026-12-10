@@ -10,6 +10,11 @@ First beta. The neural denoiser ships and runs in real time.
 
 ### Added
 
+- **Minimal native GUI** (`rfwhisper gui`, feature `gui`, #18): egui/eframe
+  window with input/output device pickers, model dropdown, Start/Stop, big A/B
+  bypass (**Space**), optional dual WAV recording into `~/rfwhisper-recordings/`,
+  and live latency / p99 / RTF / CPU / xrun telemetry. Builds on a controllable
+  `LiveHandle` over the existing duplex path.
 - **Real DeepFilterNet3 denoiser**, on by default. It runs upstream's Rust
   inference engine (`deep_filter` on `tract`) with the stock model bundled in
   the binary: no model download, no network at runtime (#10, #117).

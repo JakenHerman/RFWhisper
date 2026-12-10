@@ -180,7 +180,7 @@ artifacts, clipped syllables, a band that sounds dead. The recording spec is in
 | `--model passthrough` | ✅ no processing |
 | `samples synth` / `samples list` | ✅ works |
 | `bench latency` / `bench rtf` | ✅ works |
-| `gui` | 🚧 prints a pointer; minimal GUI is [#18](https://github.com/JakenHerman/RFWhisper/issues/18) |
+| `gui` | Minimal window (build with `--features gui`) — [#18](https://github.com/JakenHerman/RFWhisper/issues/18) |
 
 ## Troubleshooting
 

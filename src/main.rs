@@ -34,7 +34,7 @@ enum Command {
         #[command(subcommand)]
         command: AudioCommand,
     },
-    /// GUI status (native GUI is planned; see the roadmap).
+    /// Native GUI (device picker, A/B, record, telemetry). Requires `--features gui`.
     Gui,
     /// Model download and verification.
     Models {
@@ -496,11 +496,20 @@ fn main() -> ExitCode {
             .map(|()| 0)
             .map_err(|e| e.to_string()),
         Command::Gui => {
-            println!(
-                "GUI: use `rfwhisper denoise-live` for v0.1; a native GUI is planned (v0.4). \
-                 See rfwhisper.org for virtual cable setup."
-            );
-            Ok(0)
+            #[cfg(feature = "gui")]
+            {
+                rfwhisper::gui::run().map(|()| 0).map_err(|e| e.to_string())
+            }
+            #[cfg(not(feature = "gui"))]
+            {
+                eprintln!(
+                    "GUI support is not in this binary. Rebuild with:\n  \
+                     cargo install --path . --features gui\n\
+                     or: cargo run --features gui -- gui\n\
+                     Meanwhile use `rfwhisper denoise-live` (same controls on the CLI)."
+                );
+                Ok(2)
+            }
         }
         Command::Models {
             command:
