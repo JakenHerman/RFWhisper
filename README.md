@@ -269,17 +269,19 @@ to hide the status line. Virtual cable setup per OS:
 
 ### GUI
 
-Minimal v0.1 window ([#18](https://github.com/JakenHerman/RFWhisper/issues/18)) —
-device picker, model dropdown, Start/Stop, big A/B bypass (**Space**), optional
-dual-stream recording into `~/rfwhisper-recordings/`, and live telemetry:
+Native window ([#18](https://github.com/JakenHerman/RFWhisper/issues/18) +
+[#70](https://github.com/JakenHerman/RFWhisper/issues/70)) — menu/status bar,
+named docks (`controls` / `telemetry` / `waterfall`), dark/light theme, device
+picker, model dropdown, Start/Stop, big A/B bypass (**Space**), optional dual
+WAV recording into `~/rfwhisper-recordings/`, and live telemetry:
 
 ```bash
 cargo run --release --features gui -- gui
 ```
 
 Build without `--features gui` and `rfwhisper gui` exits with a rebuild hint;
-`denoise-live` remains the headless path. Waterfalls / docks are v0.4
-([#70](https://github.com/JakenHerman/RFWhisper/issues/70)–[#78](https://github.com/JakenHerman/RFWhisper/issues/78)).
+`denoise-live` remains the headless path. Waterfall *content* is still a
+placeholder ([#71](https://github.com/JakenHerman/RFWhisper/issues/71)–[#73](https://github.com/JakenHerman/RFWhisper/issues/73)).
 
 ### Beta testing
 
