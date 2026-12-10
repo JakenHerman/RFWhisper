@@ -186,7 +186,9 @@ pub fn select_engine(model: &str) -> Result<Box<dyn DenoiseEngine>, EngineError>
             eprintln!(
                 "warning: deepfilternet3 requested but this binary was built without the \
                  `dfn` feature (--no-default-features); using SpectralStubEngine, which is \
-                 NOT a real denoiser. Rebuild with `cargo build --release` for DeepFilterNet3."
+                 NOT a real denoiser. Rebuild with `cargo build --release` (default features) \
+                 or `cargo run --release --features gui -- gui` — do not pass \
+                 --no-default-features if you want DeepFilterNet3."
             );
             return Ok(Box::new(SpectralStubEngine::new()));
         }

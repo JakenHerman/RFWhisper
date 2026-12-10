@@ -176,6 +176,15 @@ impl FftRing {
         self.scroll_back
     }
 
+    pub fn peak_db(&self) -> f32 {
+        self.peak_db
+    }
+
+    /// Force the display peak used for colormap scaling (shared dual scale).
+    pub fn set_display_peak_db(&mut self, peak: f32) {
+        self.peak_db = peak;
+    }
+
     pub fn set_dynamic_range_db(&mut self, db: f32) {
         self.cfg.dynamic_range_db = db.clamp(20.0, 120.0);
     }
@@ -322,14 +331,21 @@ pub struct WaterfallWidget {
     ring: FftRing,
     colormap: Arc<dyn ColorMap>,
     texture: Option<TextureHandle>,
+    texture_id: String,
     rgba: Vec<u8>,
     demo_phase: f32,
     /// When true and no live audio, synthesize a chirp so the dock isn't blank.
     pub demo_when_idle: bool,
+    /// When false, parent (dual pane) owns wheel/drag handling.
+    pub handle_input: bool,
 }
 
 impl WaterfallWidget {
     pub fn new(cfg: WaterfallConfig) -> Self {
+        Self::with_texture_id(cfg, "rfwhisper-waterfall")
+    }
+
+    pub fn with_texture_id(cfg: WaterfallConfig, texture_id: impl Into<String>) -> Self {
         let ring = FftRing::new(cfg);
         let n = ring.config().visible_rows * ring.n_freq() * 4;
         Self {
@@ -337,8 +353,10 @@ impl WaterfallWidget {
             ring,
             colormap: Arc::new(DefaultColorMap),
             texture: None,
+            texture_id: texture_id.into(),
             demo_phase: 0.0,
             demo_when_idle: true,
+            handle_input: true,
         }
     }
 
@@ -374,24 +392,31 @@ impl WaterfallWidget {
 
     /// Draw the waterfall; returns the image response.
     pub fn ui(&mut self, ui: &mut Ui) -> Response {
+        let sense = if self.handle_input {
+            Sense::click_and_drag()
+        } else {
+            Sense::hover()
+        };
         let (response, painter) = ui.allocate_painter(
             Vec2::new(ui.available_width(), ui.available_height().max(120.0)),
-            Sense::click_and_drag(),
+            sense,
         );
 
-        if response.hovered() {
-            let scroll = ui.input(|i| i.smooth_scroll_delta.y);
-            if scroll.abs() > 0.1 {
-                // Wheel up → more range (see quieter), wheel down → less.
-                self.ring.adjust_dynamic_range_db(scroll.signum() * -3.0);
+        if self.handle_input {
+            if response.hovered() {
+                let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+                if scroll.abs() > 0.1 {
+                    // Wheel up → more range (see quieter), wheel down → less.
+                    self.ring.adjust_dynamic_range_db(scroll.signum() * -3.0);
+                }
             }
-        }
-        if response.dragged() {
-            let delta = response.drag_delta();
-            // Drag down → look further back in time.
-            let rows = (delta.y / 4.0).round() as i32;
-            if rows != 0 {
-                self.ring.nudge_scroll(rows);
+            if response.dragged() {
+                let delta = response.drag_delta();
+                // Drag down → look further back in time.
+                let rows = (delta.y / 4.0).round() as i32;
+                if rows != 0 {
+                    self.ring.nudge_scroll(rows);
+                }
             }
         }
 
@@ -404,12 +429,10 @@ impl WaterfallWidget {
             .render_rgba(self.colormap.as_ref(), &mut self.rgba);
         let size = [self.ring.n_freq(), self.ring.config().visible_rows];
         let image = ColorImage::from_rgba_unmultiplied(size, &self.rgba);
+        let tex_name = self.texture_id.clone();
         let tex = self.texture.get_or_insert_with(|| {
-            ui.ctx().load_texture(
-                "rfwhisper-waterfall",
-                image.clone(),
-                TextureOptions::NEAREST,
-            )
+            ui.ctx()
+                .load_texture(tex_name, image.clone(), TextureOptions::NEAREST)
         });
         tex.set(image, TextureOptions::NEAREST);
 

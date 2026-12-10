@@ -8,7 +8,8 @@ use eframe::egui::{self, Color32, RichText, Vec2};
 
 use crate::constants::DEFAULT_BLOCKSIZE;
 use crate::denoise::MODEL_NAMES;
-use crate::gui::waterfall::{WaterfallConfig, WaterfallWidget};
+use crate::gui::dual_waterfall::DualWaterfall;
+use crate::gui::waterfall::WaterfallConfig;
 use crate::realtime::{
     enumerate_devices, recording_dir, session_recording_paths, AudioDevice, LiveHandle,
     LiveOptions, LiveTelemetry,
@@ -79,10 +80,11 @@ pub struct MainWindow {
     show_about: bool,
     /// Pending theme applied on the next frame (menus mutate state mid-frame).
     pending_theme: Option<ThemeKind>,
-    /// Scrolling spectrogram (#71 / ADR 0003).
-    waterfall: WaterfallWidget,
-    /// Scratch buffer for [`LiveHandle::drain_monitor`].
-    monitor_scratch: Vec<f32>,
+    /// Dual raw/denoised spectrograms (#72).
+    waterfall: DualWaterfall,
+    /// Scratch buffers for [`LiveHandle::drain_monitor_pair`].
+    monitor_raw: Vec<f32>,
+    monitor_den: Vec<f32>,
 }
 
 impl MainWindow {
@@ -120,8 +122,13 @@ impl MainWindow {
             telemetry: LiveTelemetry::default(),
             show_about: false,
             pending_theme: None,
-            waterfall: WaterfallWidget::new(WaterfallConfig::default()),
-            monitor_scratch: Vec::new(),
+            waterfall: DualWaterfall::new(WaterfallConfig {
+                // Slightly shorter history for dual panes (D1 headroom on RPi).
+                visible_rows: 192,
+                ..WaterfallConfig::default()
+            }),
+            monitor_raw: Vec::new(),
+            monitor_den: Vec::new(),
         }
     }
 
@@ -350,9 +357,14 @@ impl MainWindow {
             } else {
                 "DENOISE"
             };
+            let eng = if running {
+                self.telemetry.engine_name
+            } else {
+                self.selected_model()
+            };
             ui.monospace(format!(
-                "{mode}  ·  {}  ·  lat ~{:.0} ms  ·  p99 {:.1} ms  ·  CPU {:.0}%  ·  xruns {}",
-                self.selected_model(),
+                "{mode}  ·  {eng}  ·  Δ {:.2}  ·  lat ~{:.0} ms  ·  p99 {:.1} ms  ·  CPU {:.0}%  ·  xruns {}",
+                self.telemetry.monitor_delta,
                 self.telemetry.latency_ms,
                 self.telemetry.proc_p99_ms,
                 self.telemetry.cpu_pct,
@@ -368,23 +380,22 @@ impl MainWindow {
         ui.heading("Waterfall");
         ui.label("Dock: waterfall");
         ui.separator();
-        ui.horizontal(|ui| {
-            let src = if self.session.is_some() {
-                if self.telemetry.bypass {
-                    "live output (BYPASS / raw)"
-                } else {
-                    "live output (DENOISE)"
-                }
+        if self.session.is_some() {
+            let eng = self.telemetry.engine_name;
+            let delta = self.telemetry.monitor_delta;
+            let warn = if self.selected_model() == "deepfilternet3" && eng != "deepfilternet3" {
+                " ⚠ not DFN3"
+            } else if delta < 0.01 {
+                " ⚠ raw≈den"
             } else {
-                "idle demo chirp"
+                ""
             };
             ui.weak(format!(
-                "{src} · STFT {} @ {} Hz · range {:.0} dB · wheel = range · drag = time · ADR 0003",
-                self.waterfall.ring().config().n_fft,
-                self.waterfall.ring().config().sample_rate,
-                self.waterfall.ring().config().dynamic_range_db
+                "live raw | denoised · engine {eng} · ΔRMS {delta:.2}{warn} · #72"
             ));
-        });
+        } else {
+            ui.weak("idle demo (noisy | clean) · STFT dual panes · ADR 0003 · #72");
+        }
         ui.add_space(4.0);
         egui::Frame::NONE
             .fill(ui.visuals().extreme_bg_color)
@@ -393,7 +404,7 @@ impl MainWindow {
             .show(ui, |ui| {
                 ui.set_min_size(Vec2::new(
                     ui.available_width(),
-                    ui.available_height().max(180.0),
+                    ui.available_height().max(220.0),
                 ));
                 self.waterfall.ui(ui);
             });
@@ -524,13 +535,16 @@ impl eframe::App for MainWindow {
         }
 
         if let Some(s) = self.session.as_ref() {
-            // Stop the idle chirp as soon as a session is live so it can't
-            // mask (or mix with) the real tap.
             self.waterfall.demo_when_idle = false;
             self.telemetry = s.telemetry();
-            s.drain_monitor(&mut self.monitor_scratch);
-            if !self.monitor_scratch.is_empty() {
-                self.waterfall.push_samples(&self.monitor_scratch);
+            s.drain_monitor_pair(&mut self.monitor_raw, &mut self.monitor_den);
+            if !self.monitor_raw.is_empty() || !self.monitor_den.is_empty() {
+                // Keep panes time-aligned if one tap briefly lags.
+                let n = self.monitor_raw.len().min(self.monitor_den.len());
+                if n > 0 {
+                    self.waterfall
+                        .push_pair(&self.monitor_raw[..n], &self.monitor_den[..n]);
+                }
             }
             if !self.telemetry.running {
                 self.stop_session();
@@ -538,9 +552,6 @@ impl eframe::App for MainWindow {
                 ctx.request_repaint_after(std::time::Duration::from_millis(16));
             }
         } else {
-            // Idle chirp lives in WaterfallWidget::ui (seed frames only). Continuous
-            // live animation is opt-in via repaint when the dock is visible so a
-            // shack laptop sees motion without a session; tests use run_steps.
             self.waterfall.demo_when_idle = true;
             if self.docks.waterfall {
                 ctx.request_repaint_after(std::time::Duration::from_millis(33));

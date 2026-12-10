@@ -143,6 +143,11 @@ pub fn wiener_like_denoise(x: &[f32], sr: u32) -> Vec<f32> {
 const NOISE_GATE: f32 = 4.0;
 /// Per-hop smoothing of the noise estimate (time constant ~100 ms at 48 kHz).
 const NOISE_SMOOTH: f32 = 0.95;
+/// RMS below this is treated as silence (worker warm-up feeds ~200 ms of zeros).
+/// Updating the noise tracker on silence drives every bin to ~0, after which
+/// `p / (p + n)` ≈ 1 forever and the stub becomes a passthrough — dual
+/// waterfalls go identical and Diff goes black.
+const SILENCE_RMS: f32 = 1e-5;
 
 pub struct StreamingSpectral {
     n_fft: usize,
@@ -153,6 +158,8 @@ pub struct StreamingSpectral {
     ola: Vec<f32>,
     noise: Vec<f32>,
     frames: u64,
+    /// Set after the first non-silent frame seeds the noise floor.
+    noise_seeded: bool,
     r2c: std::sync::Arc<dyn realfft::RealToComplex<f32>>,
     c2r: std::sync::Arc<dyn realfft::ComplexToReal<f32>>,
     time_buf: Vec<f32>,
@@ -188,6 +195,7 @@ impl StreamingSpectral {
             ola: vec![0.0; n_fft],
             noise: vec![0.0; n_fft / 2 + 1],
             frames: 0,
+            noise_seeded: false,
             r2c,
             c2r,
             time_buf: vec![0.0; n_fft],
@@ -209,21 +217,28 @@ impl StreamingSpectral {
         let rise = 2f32.powf(self.hop as f32 / 48_000.0);
         let inv_n = 1.0 / self.n_fft as f32;
         while self.pending.len() - pos >= self.n_fft {
+            let mut energy = 0.0f32;
             for ((b, v), w) in self
                 .time_buf
                 .iter_mut()
                 .zip(&self.pending[pos..pos + self.n_fft])
                 .zip(&self.window)
             {
+                energy += v * v;
                 *b = v * w;
             }
+            let rms = (energy / self.n_fft as f32).sqrt();
+            let silent = rms < SILENCE_RMS;
             self.r2c
                 .process(&mut self.time_buf, &mut self.spec_buf)
                 .expect("fft forward");
             for (bin, v) in self.spec_buf.iter_mut().enumerate() {
                 let p = v.norm_sqr();
                 let n = &mut self.noise[bin];
-                if self.frames == 0 {
+                if silent {
+                    // Do not update the noise floor on silence (warm-up zeros).
+                } else if !self.noise_seeded {
+                    // First audible frame after silence: seed like frames==0.
                     *n = p;
                 } else if p < NOISE_GATE * *n {
                     // Likely noise-only: track the mean noise power (~100 ms).
@@ -233,10 +248,17 @@ impl StreamingSpectral {
                     // noise itself got louder.
                     *n *= rise;
                 }
-                let mask = p / (p + *n + 1e-12);
+                let mask = if silent && !self.noise_seeded {
+                    1.0
+                } else {
+                    p / (p + *n + 1e-12)
+                };
                 *v *= mask.clamp(self.mask_floor, 1.0);
             }
-            self.frames += 1;
+            if !silent {
+                self.noise_seeded = true;
+                self.frames += 1;
+            }
             self.c2r
                 .process(&mut self.spec_buf, &mut self.time_buf)
                 .expect("fft inverse");

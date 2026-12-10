@@ -4,6 +4,7 @@
 //! - [#70](https://github.com/JakenHerman/RFWhisper/issues/70) — v0.4 app shell
 //!   (menu / status / named docks). Waterfall content lands in #71+.
 
+pub mod dual_waterfall;
 mod main_window;
 pub mod waterfall;
 
@@ -81,9 +82,11 @@ mod tests {
         // Waterfall dock requests continuous repaint while idle; step instead of run.
         harness.run_steps(3);
 
-        // Headings / labels from each named dock (#70 acceptance).
+        // Headings / labels from each named dock (#70 / #72 acceptance).
         let _ = harness.get_by_label("Waterfall");
         let _ = harness.get_by_label("Dock: waterfall");
+        let _ = harness.get_by_label("Dock: waterfall-raw");
+        let _ = harness.get_by_label("Dock: waterfall-denoised");
         let _ = harness.get_by_label("Telemetry");
         let _ = harness.get_by_label("Dock: telemetry");
         let _ = harness.get_by_label("Controls");

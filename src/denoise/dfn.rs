@@ -35,6 +35,9 @@ pub struct DfnEngine {
     delay: usize,
     /// Realtime input not yet consumed (always shorter than one hop between calls).
     pending: Vec<f32>,
+    /// Hops where `DfTract::process` failed and we passed the frame through.
+    /// Non-zero means the dual waterfall will look identical (passthrough).
+    passthrough_hops: u64,
 }
 
 impl DfnEngine {
@@ -55,7 +58,13 @@ impl DfnEngine {
             hop,
             delay,
             pending: Vec::with_capacity(4 * hop),
+            passthrough_hops: 0,
         })
+    }
+
+    /// Hops that fell back to a raw copy because inference failed.
+    pub fn passthrough_hops(&self) -> u64 {
+        self.passthrough_hops
     }
 
     /// Run one `hop`-sized frame through the model, writing enhanced samples.
@@ -68,6 +77,7 @@ impl DfnEngine {
         // failure pass the frame through unmodified so the output stays
         // intelligible.
         if self.model.process(noisy, enh).is_err() {
+            self.passthrough_hops = self.passthrough_hops.saturating_add(1);
             out.copy_from_slice(frame);
         }
     }
@@ -139,5 +149,40 @@ impl DenoiseEngine for DfnEngine {
 
     fn name(&self) -> &'static str {
         "deepfilternet3"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn process_changes_noisy_hop_after_silence_warmup() {
+        let mut eng = DfnEngine::new().expect("dfn");
+        let hop = eng.hop;
+        let mut out = vec![0.0f32; hop];
+        // Silence warmup like the realtime worker.
+        let zeros = vec![0.0f32; hop];
+        for _ in 0..50 {
+            eng.process_hop(&zeros, &mut out);
+        }
+        let mut noisy = vec![0.0f32; hop];
+        for (i, s) in noisy.iter_mut().enumerate() {
+            let t = i as f32 / 48_000.0;
+            *s = 0.3 * (2.0 * std::f32::consts::PI * 800.0 * t).sin()
+                + 0.2 * (((i * 1103515245) % 2000) as f32 / 1000.0 - 1.0);
+        }
+        let mut max_diff = 0.0f32;
+        for _ in 0..20 {
+            eng.process_hop(&noisy, &mut out);
+            for (&a, &b) in noisy.iter().zip(&out) {
+                max_diff = max_diff.max((a - b).abs());
+            }
+        }
+        eprintln!("dfn hop max_diff after silence warmup: {max_diff:.6}");
+        assert!(
+            max_diff > 1e-3,
+            "DFN passthrough after silence? max_diff={max_diff}"
+        );
     }
 }
