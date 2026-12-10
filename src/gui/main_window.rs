@@ -357,9 +357,14 @@ impl MainWindow {
             } else {
                 "DENOISE"
             };
+            let eng = if running {
+                self.telemetry.engine_name
+            } else {
+                self.selected_model()
+            };
             ui.monospace(format!(
-                "{mode}  ·  {}  ·  lat ~{:.0} ms  ·  p99 {:.1} ms  ·  CPU {:.0}%  ·  xruns {}",
-                self.selected_model(),
+                "{mode}  ·  {eng}  ·  Δ {:.2}  ·  lat ~{:.0} ms  ·  p99 {:.1} ms  ·  CPU {:.0}%  ·  xruns {}",
+                self.telemetry.monitor_delta,
                 self.telemetry.latency_ms,
                 self.telemetry.proc_p99_ms,
                 self.telemetry.cpu_pct,
@@ -375,12 +380,22 @@ impl MainWindow {
         ui.heading("Waterfall");
         ui.label("Dock: waterfall");
         ui.separator();
-        let src = if self.session.is_some() {
-            "live raw | denoised (synced)"
+        if self.session.is_some() {
+            let eng = self.telemetry.engine_name;
+            let delta = self.telemetry.monitor_delta;
+            let warn = if self.selected_model() == "deepfilternet3" && eng != "deepfilternet3" {
+                " ⚠ not DFN3"
+            } else if delta < 0.01 {
+                " ⚠ raw≈den"
+            } else {
+                ""
+            };
+            ui.weak(format!(
+                "live raw | denoised · engine {eng} · ΔRMS {delta:.2}{warn} · #72"
+            ));
         } else {
-            "idle demo (noisy | clean)"
-        };
-        ui.weak(format!("{src} · STFT dual panes · ADR 0003 · #72"));
+            ui.weak("idle demo (noisy | clean) · STFT dual panes · ADR 0003 · #72");
+        }
         ui.add_space(4.0);
         egui::Frame::NONE
             .fill(ui.visuals().extreme_bg_color)

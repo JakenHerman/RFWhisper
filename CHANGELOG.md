@@ -13,6 +13,10 @@ First beta. The neural denoiser ships and runs in real time.
 - **Dual synced waterfalls** (#72): side-by-side / stacked / diff layouts over
   separate raw + denoised PCM taps, shared scroll + dB range + peak scale,
   shared frequency axis, and accessible notch-marker stubs (pending #59).
+  Diff view auto-scales to |ΔdB|; status shows the *actual* running engine and
+  raw/den ΔRMS (catches silent stub fallback / identity paths).
+- **Spectral stub** no longer becomes a passthrough after the realtime silence
+  warm-up (noise floor was driven to zero, so masks stuck at 1.0).
 - **Waterfall renderer** (#71 / ADR 0003): preallocated STFT ring (2× visible
   height), egui `ColorImage` painter, pluggable colormap hook, mouse-wheel
   dynamic range, drag time-scroll, and a live PCM tap from `denoise-live` /

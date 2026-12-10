@@ -22,7 +22,7 @@
 
 use std::io::BufRead;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::mpsc::sync_channel;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -276,9 +276,31 @@ struct Shared {
     tel_load_x1000: AtomicU64,
     tel_latency_x10: AtomicU64,
     tel_running: AtomicBool,
+    /// Actual running engine: 0 unknown, 1 dfn3, 2 stub, 3 passthrough.
+    engine_id: AtomicU8,
+    /// RMS(|raw−den|) / RMS(raw) × 1000 over the last monitor push (0 = identical).
+    monitor_delta_x1000: AtomicU64,
     /// ~0.5 s of model-rate mono for dual waterfalls (#71 / #72).
     monitor_raw: Mutex<MonitorRing>,
     monitor_den: Mutex<MonitorRing>,
+}
+
+fn engine_id_from_name(name: &str) -> u8 {
+    match name {
+        "deepfilternet3" => 1,
+        "spectral_stub" => 2,
+        "passthrough" => 3,
+        _ => 0,
+    }
+}
+
+fn engine_name_from_id(id: u8) -> &'static str {
+    match id {
+        1 => "deepfilternet3",
+        2 => "spectral_stub",
+        3 => "passthrough",
+        _ => "unknown",
+    }
 }
 
 impl Default for Shared {
@@ -296,6 +318,8 @@ impl Default for Shared {
             tel_load_x1000: AtomicU64::new(0),
             tel_latency_x10: AtomicU64::new(0),
             tel_running: AtomicBool::new(false),
+            engine_id: AtomicU8::new(0),
+            monitor_delta_x1000: AtomicU64::new(0),
             monitor_raw: Mutex::new(MonitorRing::with_capacity(cap)),
             monitor_den: Mutex::new(MonitorRing::with_capacity(cap)),
         }
@@ -317,6 +341,10 @@ pub struct LiveTelemetry {
     pub xruns: u64,
     pub bypass: bool,
     pub running: bool,
+    /// Actual engine behind the session (`deepfilternet3` / `spectral_stub` / …).
+    pub engine_name: &'static str,
+    /// RMS(|raw−den|)/RMS(raw) on the last monitor chunk; 0 means identical PCM.
+    pub monitor_delta: f64,
 }
 
 /// One row of `rfwhisper audio list` / the GUI device dropdowns (#13 / #18).
@@ -787,6 +815,8 @@ impl LiveHandle {
                 + self.shared.out_underruns.load(Ordering::Relaxed),
             bypass: self.bypass(),
             running: self.shared.tel_running.load(Ordering::Relaxed),
+            engine_name: engine_name_from_id(self.shared.engine_id.load(Ordering::Relaxed)),
+            monitor_delta: self.shared.monitor_delta_x1000.load(Ordering::Relaxed) as f64 / 1000.0,
         }
     }
 
@@ -1003,11 +1033,28 @@ fn run_duplex(
                     }
                     // Dual waterfall taps (#72): raw + denoised at model rate.
                     // Overflow drops oldest when the UI is behind.
+                    let raw_tap = pipe.last_raw();
+                    let den_tap = pipe.last_denoised();
+                    if !raw_tap.is_empty() && raw_tap.len() == den_tap.len() {
+                        let mut sum_sq_diff = 0.0f64;
+                        let mut sum_sq_raw = 0.0f64;
+                        for (&r, &d) in raw_tap.iter().zip(den_tap) {
+                            let diff = (r - d) as f64;
+                            sum_sq_diff += diff * diff;
+                            sum_sq_raw += (r as f64) * (r as f64);
+                        }
+                        let ratio = (sum_sq_diff / raw_tap.len() as f64).sqrt()
+                            / (sum_sq_raw / raw_tap.len() as f64).sqrt().max(1e-9);
+                        worker_shared.monitor_delta_x1000.store(
+                            (ratio * 1000.0).round().clamp(0.0, 1_000_000.0) as u64,
+                            Ordering::Relaxed,
+                        );
+                    }
                     if let Ok(mut mon) = worker_shared.monitor_raw.lock() {
-                        mon.push(pipe.last_raw());
+                        mon.push(raw_tap);
                     }
                     if let Ok(mut mon) = worker_shared.monitor_den.lock() {
-                        mon.push(pipe.last_denoised());
+                        mon.push(den_tap);
                     }
 
                     // Drift guard: if the output ring is past the high-water
@@ -1112,6 +1159,15 @@ fn run_duplex(
             return Err(err);
         }
     };
+    shared
+        .engine_id
+        .store(engine_id_from_name(engine_name), Ordering::Relaxed);
+    if opts.model == "deepfilternet3" && engine_name != "deepfilternet3" {
+        eprintln!(
+            "warning: requested deepfilternet3 but running {engine_name} \
+             (rebuild with default features / `dfn` for the real denoiser)"
+        );
+    }
 
     if let Err(e) = in_stream.play().map_err(dev_err) {
         let _ = session_ready_tx.send(Err(RealtimeError::Device(e.to_string())));

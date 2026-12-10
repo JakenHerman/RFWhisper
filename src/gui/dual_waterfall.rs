@@ -199,7 +199,17 @@ impl DualWaterfall {
         let w = self.raw.ring().n_freq();
         self.raw.ring().copy_visible_db(&mut self.db_scratch_a);
         self.den.ring().copy_visible_db(&mut self.db_scratch_b);
-        let peak = self.dynamic_range_db.max(1.0);
+        // Autoscale to the frame's own peak |ΔdB| (floor 6 dB). Using the
+        // waterfall's 60–80 dB shared range made real denoise deltas look black.
+        let mut max_abs = 0.0f32;
+        for i in 0..h * w {
+            let a = self.db_scratch_a[i];
+            let b = self.db_scratch_b[i];
+            if a.is_finite() && b.is_finite() {
+                max_abs = max_abs.max((a - b).abs());
+            }
+        }
+        let peak = max_abs.max(6.0);
         for i in 0..h * w {
             let a = self.db_scratch_a[i];
             let b = self.db_scratch_b[i];

@@ -277,6 +277,8 @@ WAV recording into `~/rfwhisper-recordings/`, and live telemetry:
 
 ```bash
 cargo run --release --features gui -- gui
+# Keep default features (includes DeepFilterNet3). Do NOT add
+# --no-default-features unless you intentionally want the spectral stub only.
 ```
 
 Build without `--features gui` and `rfwhisper gui` exits with a rebuild hint;

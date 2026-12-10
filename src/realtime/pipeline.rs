@@ -144,3 +144,40 @@ impl StreamPipeline {
         &self.mixed
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::denoise::select_engine;
+
+    #[test]
+    fn stub_diverges_after_silence_warmup_like_worker() {
+        let engine = select_engine("spectral_stub").unwrap();
+        let mut pipe = StreamPipeline::new(engine, 48_000, 48_000);
+        let mut out = Vec::new();
+        // Worker warm-up: ~200 ms of silence (previously zeroed the noise floor).
+        pipe.process(&vec![0.0f32; 48_000 / 5], &mut out);
+        out.clear();
+        let mut max_diff = 0.0f32;
+        let mut n = 0usize;
+        for i in 0..100 {
+            let mut chunk = vec![0.0f32; 480];
+            for (j, s) in chunk.iter_mut().enumerate() {
+                let t = (i * 480 + j) as f32 / 48_000.0;
+                *s = 0.3 * (2.0 * std::f32::consts::PI * 800.0 * t).sin()
+                    + 0.25 * (((i * 480 + j) * 1103515245 % 2000) as f32 / 1000.0 - 1.0);
+            }
+            pipe.process(&chunk, &mut out);
+            for (&r, &d) in pipe.last_raw().iter().zip(pipe.last_denoised()) {
+                max_diff = max_diff.max((r - d).abs());
+                n += 1;
+            }
+            out.clear();
+        }
+        assert!(n > 0);
+        assert!(
+            max_diff > 1e-3,
+            "stub still identity after silence warmup (max_diff={max_diff})"
+        );
+    }
+}
