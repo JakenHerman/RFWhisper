@@ -10,6 +10,10 @@ First beta. The neural denoiser ships and runs in real time.
 
 ### Added
 
+- **v0.4 GUI shell** (#70): menu bar (File / Audio / Model / Profile / View / Help),
+  status bar, named docks (`waterfall` / `telemetry` / `controls`), dark/light theme
+  toggle, and `egui_kittest` harness coverage. Live controls from #18 live in the
+  controls dock; waterfall content is still a placeholder for #71.
 - **Minimal native GUI** (`rfwhisper gui`, feature `gui`, #18): egui/eframe
   window with input/output device pickers, model dropdown, Start/Stop, big A/B
   bypass (**Space**), optional dual WAV recording into `~/rfwhisper-recordings/`,
