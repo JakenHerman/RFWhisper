@@ -176,26 +176,29 @@ fn resolve_device(
 /// Print the device table (`rfwhisper audio list`).
 pub fn list_devices() -> Result<(), RealtimeError> {
     let host = cpal::default_host();
-    let def_in = host.default_input_device().map(|d| device_name(&d));
-    let def_out = host.default_output_device().map(|d| device_name(&d));
     println!("audio host: {}", host.id().name());
-    let devices = host.devices().map_err(dev_err)?;
-    let mut any = false;
-    for (i, dev) in devices.enumerate() {
-        any = true;
-        let name = device_name(&dev);
-        let inp = dev.default_input_config().ok();
-        let out = dev.default_output_config().ok();
-        let fmt = |c: &Option<cpal::SupportedStreamConfig>| {
-            c.as_ref().map_or("-".to_string(), |c| {
-                format!("{} ch @ {} Hz", c.channels(), c.sample_rate().0)
-            })
+    let devices = enumerate_devices()?;
+    if devices.is_empty() {
+        println!("(no audio devices found)");
+        return Ok(());
+    }
+    for d in &devices {
+        let fmt = |ch: u16, sr: Option<u32>| {
+            if ch == 0 {
+                "-".to_string()
+            } else if let Some(sr) = sr {
+                format!("{ch} ch @ {sr} Hz")
+            } else {
+                format!("{ch} ch")
+            }
         };
+        let in_s = fmt(d.max_input_channels, d.input_sample_rate);
+        let out_s = fmt(d.max_output_channels, d.output_sample_rate);
         let mut tags = Vec::new();
-        if def_in.as_deref() == Some(name.as_str()) && inp.is_some() {
+        if d.is_default_input {
             tags.push("default in");
         }
-        if def_out.as_deref() == Some(name.as_str()) && out.is_some() {
+        if d.is_default_output {
             tags.push("default out");
         }
         let tags = if tags.is_empty() {
@@ -204,18 +207,14 @@ pub fn list_devices() -> Result<(), RealtimeError> {
             format!("  [{}]", tags.join(", "))
         };
         println!(
-            "{i:>3}  {name}\n       in: {}   out: {}{tags}",
-            fmt(&inp),
-            fmt(&out)
+            "{:>3}  {}\n       in: {}   out: {}{tags}",
+            d.index, d.name, in_s, out_s
         );
-    }
-    if !any {
-        println!("(no audio devices found)");
     }
     Ok(())
 }
 
-/// Counters shared between the callbacks, the worker, and the main thread.
+/// Counters shared between the callbacks, the worker, and the main / GUI thread.
 #[derive(Default)]
 struct Shared {
     stop: AtomicBool,
@@ -229,6 +228,121 @@ struct Shared {
     /// Device-reported buffering, microseconds.
     in_dev_latency_us: AtomicU64,
     out_dev_latency_us: AtomicU64,
+    /// Live telemetry for the GUI / external observers (updated ~1 Hz).
+    tel_proc_p99_x100: AtomicU64,
+    tel_load_x1000: AtomicU64,
+    tel_latency_x10: AtomicU64,
+    tel_running: AtomicBool,
+}
+
+/// Snapshot of live-session telemetry (refs #18).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LiveTelemetry {
+    /// Processing-time p99 over the last ~1 s window, milliseconds.
+    pub proc_p99_ms: f64,
+    /// Worker wall-time / audio-time over the last window (`1.0` = 100 % of one core).
+    pub rtf: f64,
+    /// Same as [`Self::rtf`] × 100 — convenient for a "CPU %" label.
+    pub cpu_pct: f64,
+    /// End-to-end latency estimate (devices + queues + DSP), milliseconds.
+    pub latency_ms: f64,
+    /// Input overflows + output underruns since settle.
+    pub xruns: u64,
+    pub bypass: bool,
+    pub running: bool,
+}
+
+/// One row of `rfwhisper audio list` / the GUI device dropdowns (#13 / #18).
+#[derive(Debug, Clone)]
+pub struct AudioDevice {
+    pub index: usize,
+    pub name: String,
+    pub max_input_channels: u16,
+    pub max_output_channels: u16,
+    pub input_sample_rate: Option<u32>,
+    pub output_sample_rate: Option<u32>,
+    pub is_default_input: bool,
+    pub is_default_output: bool,
+}
+
+impl AudioDevice {
+    pub fn has_input(&self) -> bool {
+        self.max_input_channels > 0
+    }
+    pub fn has_output(&self) -> bool {
+        self.max_output_channels > 0
+    }
+}
+
+/// Enumerate host devices as typed rows (GUI + tests). [`list_devices`] prints them.
+pub fn enumerate_devices() -> Result<Vec<AudioDevice>, RealtimeError> {
+    let host = cpal::default_host();
+    let def_in = host.default_input_device().map(|d| device_name(&d));
+    let def_out = host.default_output_device().map(|d| device_name(&d));
+    let mut out = Vec::new();
+    for (index, dev) in host.devices().map_err(dev_err)?.enumerate() {
+        let name = device_name(&dev);
+        let inp = dev.default_input_config().ok();
+        let ocfg = dev.default_output_config().ok();
+        out.push(AudioDevice {
+            index,
+            is_default_input: def_in.as_deref() == Some(name.as_str()) && inp.is_some(),
+            is_default_output: def_out.as_deref() == Some(name.as_str()) && ocfg.is_some(),
+            name,
+            max_input_channels: inp.as_ref().map(|c| c.channels()).unwrap_or(0),
+            max_output_channels: ocfg.as_ref().map(|c| c.channels()).unwrap_or(0),
+            input_sample_rate: inp.as_ref().map(|c| c.sample_rate().0),
+            output_sample_rate: ocfg.as_ref().map(|c| c.sample_rate().0),
+        });
+    }
+    Ok(out)
+}
+
+/// `~/rfwhisper-recordings` (or `.` if `$HOME` / `%USERPROFILE%` is unset).
+pub fn recording_dir() -> PathBuf {
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    home.join("rfwhisper-recordings")
+}
+
+/// Session-timestamped raw + denoised paths under [`recording_dir`].
+pub fn session_recording_paths() -> (PathBuf, PathBuf) {
+    let stamp = {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        // Local-ish stamp without pulling chrono: YYYYMMDD-HHMMSS via UTC.
+        let days = secs / 86_400;
+        let tod = secs % 86_400;
+        let (y, m, d) = civil_from_days(days as i64);
+        let hh = tod / 3600;
+        let mm = (tod % 3600) / 60;
+        let ss = tod % 60;
+        format!("{y:04}{m:02}{d:02}-{hh:02}{mm:02}{ss:02}")
+    };
+    let dir = recording_dir();
+    (
+        dir.join(format!("{stamp}-raw.wav")),
+        dir.join(format!("{stamp}-denoised.wav")),
+    )
+}
+
+/// Howard Hinnant civil-from-days (UTC Gregorian), days since 1970-01-01.
+fn civil_from_days(z: i64) -> (i32, u32, u32) {
+    let z = z + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    (y as i32, m as u32, d as u32)
 }
 
 /// Try the requested fixed block size first, fall back to the device default —
@@ -441,6 +555,11 @@ fn open_output(
 type WavWriter = hound::WavWriter<std::io::BufWriter<std::fs::File>>;
 
 fn create_wav(path: &PathBuf, sr: u32) -> Result<WavWriter, RealtimeError> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| {
+            RealtimeError::Record(format!("cannot create {}: {e}", parent.display()))
+        })?;
+    }
     let spec = hound::WavSpec {
         channels: 1,
         sample_rate: sr,
@@ -531,9 +650,123 @@ struct WorkerSummary {
     latency_ms: f64,
 }
 
+/// Controllable duplex session for the GUI (#18) and `denoise-live`.
+///
+/// Dropping the handle requests a stop and joins the audio thread.
+pub struct LiveHandle {
+    shared: Arc<Shared>,
+    join: Option<std::thread::JoinHandle<Result<(), RealtimeError>>>,
+}
+
+impl LiveHandle {
+    /// Start capture → denoise → playback on a background thread.
+    ///
+    /// Returns once the engine is warm and the streams are playing (or with an
+    /// error if devices / model fail). Call [`Self::stop`] or drop to end.
+    pub fn start(opts: LiveOptions) -> Result<Self, RealtimeError> {
+        let shared = Arc::new(Shared::default());
+        shared.bypass.store(opts.bypass, Ordering::Relaxed);
+        let (ready_tx, ready_rx) = sync_channel::<Result<(), RealtimeError>>(1);
+        let shared_t = shared.clone();
+        let join = std::thread::Builder::new()
+            .name("rfwhisper-live".into())
+            .spawn(move || {
+                shared_t.tel_running.store(true, Ordering::Relaxed);
+                let result = run_duplex(opts, shared_t.clone(), ready_tx, false);
+                shared_t.tel_running.store(false, Ordering::Relaxed);
+                result
+            })
+            .map_err(|e| RealtimeError::Device(format!("spawn live thread: {e}")))?;
+        match ready_rx.recv() {
+            Ok(Ok(())) => Ok(Self {
+                shared,
+                join: Some(join),
+            }),
+            Ok(Err(e)) => {
+                let _ = join.join();
+                Err(e)
+            }
+            Err(_) => {
+                let _ = join.join();
+                Err(RealtimeError::Device(
+                    "live session failed before becoming ready".into(),
+                ))
+            }
+        }
+    }
+
+    pub fn set_bypass(&self, bypass: bool) {
+        self.shared.bypass.store(bypass, Ordering::Relaxed);
+    }
+
+    pub fn toggle_bypass(&self) -> bool {
+        let now = !self.shared.bypass.load(Ordering::Relaxed);
+        self.shared.bypass.store(now, Ordering::Relaxed);
+        now
+    }
+
+    pub fn bypass(&self) -> bool {
+        self.shared.bypass.load(Ordering::Relaxed)
+    }
+
+    pub fn telemetry(&self) -> LiveTelemetry {
+        let rtf = self.shared.tel_load_x1000.load(Ordering::Relaxed) as f64 / 1000.0;
+        LiveTelemetry {
+            proc_p99_ms: self.shared.tel_proc_p99_x100.load(Ordering::Relaxed) as f64 / 100.0,
+            rtf,
+            cpu_pct: rtf * 100.0,
+            latency_ms: self.shared.tel_latency_x10.load(Ordering::Relaxed) as f64 / 10.0,
+            xruns: self.shared.in_overflow.load(Ordering::Relaxed)
+                + self.shared.out_underruns.load(Ordering::Relaxed),
+            bypass: self.bypass(),
+            running: self.shared.tel_running.load(Ordering::Relaxed),
+        }
+    }
+
+    pub fn stop(mut self) -> Result<(), RealtimeError> {
+        self.shared.stop.store(true, Ordering::Relaxed);
+        if let Some(join) = self.join.take() {
+            join.join()
+                .map_err(|_| RealtimeError::Device("live session panicked".into()))?
+        } else {
+            Ok(())
+        }
+    }
+}
+
+impl Drop for LiveHandle {
+    fn drop(&mut self) {
+        self.shared.stop.store(true, Ordering::Relaxed);
+        if let Some(join) = self.join.take() {
+            let _ = join.join();
+        }
+    }
+}
+
 /// Duplex stream: capture → [`StreamPipeline`] → playback, until Ctrl-C,
 /// `q` + Enter, or `--duration` elapses.
 pub fn stream_denoise(opts: &LiveOptions) -> Result<(), RealtimeError> {
+    let shared = Arc::new(Shared::default());
+    shared.bypass.store(opts.bypass, Ordering::Relaxed);
+    let (ready_tx, _ready_rx) = sync_channel::<Result<(), RealtimeError>>(1);
+    // CLI path signals ready internally and blocks until stop; the receiver is unused.
+    run_duplex(opts.clone(), shared, ready_tx, true)
+}
+
+/// Shared duplex implementation for CLI and [`LiveHandle`].
+fn run_duplex(
+    opts: LiveOptions,
+    shared: Arc<Shared>,
+    session_ready_tx: std::sync::mpsc::SyncSender<Result<(), RealtimeError>>,
+    cli_controls: bool,
+) -> Result<(), RealtimeError> {
+    let fail = |e: RealtimeError,
+                tx: &std::sync::mpsc::SyncSender<Result<(), RealtimeError>>|
+     -> Result<(), RealtimeError> {
+        let _ = tx.send(Err(RealtimeError::Device(e.to_string())));
+        Err(e)
+    };
+
     let blocksize = if opts.blocksize == 0 {
         DEFAULT_BLOCKSIZE
     } else {
@@ -542,13 +775,16 @@ pub fn stream_denoise(opts: &LiveOptions) -> Result<(), RealtimeError> {
     let debug = std::env::var("RFWHISPER_DEBUG").is_ok();
 
     let host = cpal::default_host();
-    let input = resolve_device(&host, opts.input.as_deref(), true)?;
-    let output = resolve_device(&host, opts.output.as_deref(), false)?;
+    let input = match resolve_device(&host, opts.input.as_deref(), true) {
+        Ok(d) => d,
+        Err(e) => return fail(e, &session_ready_tx),
+    };
+    let output = match resolve_device(&host, opts.output.as_deref(), false) {
+        Ok(d) => d,
+        Err(e) => return fail(e, &session_ready_tx),
+    };
     let in_name = device_name(&input);
     let out_name = device_name(&output);
-
-    let shared = Arc::new(Shared::default());
-    shared.bypass.store(opts.bypass, Ordering::Relaxed);
 
     // Ring sizes: 250 ms of headroom at either end is far more than any
     // callback delivers; latency is bounded separately by the drift guard.
@@ -563,20 +799,35 @@ pub fn stream_denoise(opts: &LiveOptions) -> Result<(), RealtimeError> {
     let (mut out_prod, out_cons) = rtrb::RingBuffer::<f32>::new(out_sr_guess as usize / 4);
 
     let (in_stream, mut in_cons, sr_in, in_channels) =
-        open_input(&input, blocksize, opts.in_channel, shared.clone(), debug)?;
-    let (out_stream, sr_out, out_channels) = open_output(&output, out_cons, shared.clone(), debug)?;
+        match open_input(&input, blocksize, opts.in_channel, shared.clone(), debug) {
+            Ok(v) => v,
+            Err(e) => return fail(e, &session_ready_tx),
+        };
+    let (out_stream, sr_out, out_channels) =
+        match open_output(&output, out_cons, shared.clone(), debug) {
+            Ok(v) => v,
+            Err(e) => return fail(e, &session_ready_tx),
+        };
 
     // Recorders are created here so a bad path fails before audio starts.
-    let mut rec_raw = opts
+    let mut rec_raw = match opts
         .record_raw
         .as_ref()
         .map(|p| create_wav(p, crate::constants::NATIVE_DFN_SR_HZ))
-        .transpose()?;
-    let mut rec_den = opts
+        .transpose()
+    {
+        Ok(v) => v,
+        Err(e) => return fail(e, &session_ready_tx),
+    };
+    let mut rec_den = match opts
         .record_denoised
         .as_ref()
         .map(|p| create_wav(p, crate::constants::NATIVE_DFN_SR_HZ))
-        .transpose()?;
+        .transpose()
+    {
+        Ok(v) => v,
+        Err(e) => return fail(e, &session_ready_tx),
+    };
 
     // Output priming / drift guard, in output samples.
     let prime = (sr_out as usize / 100).max(blocksize); // ~10 ms
@@ -702,6 +953,15 @@ pub fn stream_denoise(opts: &LiveOptions) -> Result<(), RealtimeError> {
                     let queue_ms = 1000.0 * (in_fill + out_fill + blocksize as f64 / sr_in as f64);
                     let dsp_ms = pipe.latency_ms() + p50;
                     lat_ms = dev_ms + queue_ms + dsp_ms;
+                    worker_shared
+                        .tel_proc_p99_x100
+                        .store((p99 * 100.0).round() as u64, Ordering::Relaxed);
+                    worker_shared
+                        .tel_load_x1000
+                        .store((load * 1000.0).round() as u64, Ordering::Relaxed);
+                    worker_shared
+                        .tel_latency_x10
+                        .store((lat_ms * 10.0).round() as u64, Ordering::Relaxed);
                     if !quiet {
                         let mode = if pipe.bypass() { "BYPASS " } else { "DENOISE" };
                         eprintln!(
@@ -743,73 +1003,99 @@ pub fn stream_denoise(opts: &LiveOptions) -> Result<(), RealtimeError> {
         Ok(Ok(v)) => v,
         Ok(Err(e)) => {
             let _ = worker.join();
-            return Err(RealtimeError::Engine(e));
+            let err = RealtimeError::Engine(e);
+            let _ = session_ready_tx.send(Err(RealtimeError::Device(err.to_string())));
+            return Err(err);
         }
         Err(_) => {
             let _ = worker.join();
-            return Err(RealtimeError::Device(
-                "denoise worker failed to start".into(),
-            ));
+            let err = RealtimeError::Device("denoise worker failed to start".into());
+            let _ = session_ready_tx.send(Err(RealtimeError::Device(err.to_string())));
+            return Err(err);
         }
     };
 
-    in_stream.play().map_err(dev_err)?;
-    out_stream.play().map_err(dev_err)?;
+    if let Err(e) = in_stream.play().map_err(dev_err) {
+        let _ = session_ready_tx.send(Err(RealtimeError::Device(e.to_string())));
+        shared.stop.store(true, Ordering::Relaxed);
+        let _ = worker.join();
+        return Err(e);
+    }
+    if let Err(e) = out_stream.play().map_err(dev_err) {
+        let _ = session_ready_tx.send(Err(RealtimeError::Device(e.to_string())));
+        shared.stop.store(true, Ordering::Relaxed);
+        let _ = worker.join();
+        return Err(e);
+    }
 
-    eprintln!("rfwhisper denoise-live");
-    eprintln!(
-        "  input : {in_name}  ({sr_in} Hz, {in_channels} ch, using channel {})",
-        opts.in_channel
-    );
-    eprintln!("  output: {out_name}  ({sr_out} Hz, {out_channels} ch)");
-    eprintln!("  model : {engine_name}  (algorithmic latency {chain_ms:.1} ms)");
-    if let Some(p) = &opts.record_raw {
-        eprintln!("  record raw      → {}", p.display());
-    }
-    if let Some(p) = &opts.record_denoised {
-        eprintln!("  record denoised → {}", p.display());
-    }
-    eprintln!("  controls: b + Enter = A/B bypass toggle · q + Enter or Ctrl-C = stop");
+    // Session is live — GUI `LiveHandle::start` can return; CLI keeps going.
+    let _ = session_ready_tx.send(Ok(()));
 
-    // Ctrl-C / SIGTERM → stop. `set_handler` can only be installed once per
-    // process; a second `denoise-live` in the same process (tests) just keeps
-    // the first handler, which sets the same kind of flag.
-    {
-        let sh = shared.clone();
-        let _ = ctrlc::set_handler(move || sh.stop.store(true, Ordering::Relaxed));
-    }
-    // Keyboard controls. EOF on stdin (running under a service manager with
-    // stdin = /dev/null) just disables them; it does not stop the stream.
-    {
-        let sh = shared.clone();
-        std::thread::Builder::new()
-            .name("rfwhisper-keys".into())
-            .spawn(move || {
-                let stdin = std::io::stdin();
-                for line in stdin.lock().lines() {
-                    let Ok(line) = line else { break };
-                    match line.trim().to_lowercase().as_str() {
-                        "b" | "a" | "ab" => {
-                            let now = !sh.bypass.load(Ordering::Relaxed);
-                            sh.bypass.store(now, Ordering::Relaxed);
-                            eprintln!("  → {}", if now { "BYPASS (raw audio)" } else { "DENOISE" });
+    if cli_controls {
+        eprintln!("rfwhisper denoise-live");
+        eprintln!(
+            "  input : {in_name}  ({sr_in} Hz, {in_channels} ch, using channel {})",
+            opts.in_channel
+        );
+        eprintln!("  output: {out_name}  ({sr_out} Hz, {out_channels} ch)");
+        eprintln!("  model : {engine_name}  (algorithmic latency {chain_ms:.1} ms)");
+        if let Some(p) = &opts.record_raw {
+            eprintln!("  record raw      → {}", p.display());
+        }
+        if let Some(p) = &opts.record_denoised {
+            eprintln!("  record denoised → {}", p.display());
+        }
+        eprintln!("  controls: b + Enter = A/B bypass toggle · q + Enter or Ctrl-C = stop");
+
+        // Ctrl-C / SIGTERM → stop. `set_handler` can only be installed once per
+        // process; a second `denoise-live` in the same process (tests) just keeps
+        // the first handler, which sets the same kind of flag.
+        {
+            let sh = shared.clone();
+            let _ = ctrlc::set_handler(move || sh.stop.store(true, Ordering::Relaxed));
+        }
+        // Keyboard controls. EOF on stdin (running under a service manager with
+        // stdin = /dev/null) just disables them; it does not stop the stream.
+        {
+            let sh = shared.clone();
+            std::thread::Builder::new()
+                .name("rfwhisper-keys".into())
+                .spawn(move || {
+                    let stdin = std::io::stdin();
+                    for line in stdin.lock().lines() {
+                        let Ok(line) = line else { break };
+                        match line.trim().to_lowercase().as_str() {
+                            "b" | "a" | "ab" => {
+                                let now = !sh.bypass.load(Ordering::Relaxed);
+                                sh.bypass.store(now, Ordering::Relaxed);
+                                eprintln!(
+                                    "  → {}",
+                                    if now { "BYPASS (raw audio)" } else { "DENOISE" }
+                                );
+                            }
+                            "q" | "quit" | "exit" => {
+                                sh.stop.store(true, Ordering::Relaxed);
+                                break;
+                            }
+                            "" => {}
+                            other => {
+                                eprintln!("  (unknown command {other:?}; b = A/B, q = quit)")
+                            }
                         }
-                        "q" | "quit" | "exit" => {
-                            sh.stop.store(true, Ordering::Relaxed);
-                            break;
-                        }
-                        "" => {}
-                        other => eprintln!("  (unknown command {other:?}; b = A/B, q = quit)"),
                     }
-                }
-            })
-            .expect("spawn key thread");
+                })
+                .expect("spawn key thread");
+        }
     }
 
     let headless = std::env::var("CI").is_ok() || std::env::var("RFWHISPER_HEADLESS").is_ok();
     let duration = opts
         .duration
-        .or(if headless { Some(0.2) } else { None })
+        .or(if headless && cli_controls {
+            Some(0.2)
+        } else {
+            None
+        })
         .map(Duration::from_secs_f64);
     let t0 = Instant::now();
     while !shared.stop.load(Ordering::Relaxed) {
@@ -824,22 +1110,24 @@ pub fn stream_denoise(opts: &LiveOptions) -> Result<(), RealtimeError> {
     let summary = worker
         .join()
         .map_err(|_| RealtimeError::Device("denoise worker panicked".into()))??;
-    eprintln!(
-        "stopped after {:.1} s of audio · proc p50 {:.1} ms p99 {:.1} ms · last latency \
-         estimate ~{:.0} ms · in-drops {} · underruns {} · drift-drops {}",
-        summary.seconds,
-        summary.proc_p50_ms,
-        summary.proc_p99_ms,
-        summary.latency_ms,
-        shared.in_overflow.load(Ordering::Relaxed),
-        shared.out_underruns.load(Ordering::Relaxed),
-        shared.drift_drops.load(Ordering::Relaxed),
-    );
-    if let Some(p) = &opts.record_raw {
-        eprintln!("wrote {}", p.display());
-    }
-    if let Some(p) = &opts.record_denoised {
-        eprintln!("wrote {}", p.display());
+    if cli_controls {
+        eprintln!(
+            "stopped after {:.1} s of audio · proc p50 {:.1} ms p99 {:.1} ms · last latency \
+             estimate ~{:.0} ms · in-drops {} · underruns {} · drift-drops {}",
+            summary.seconds,
+            summary.proc_p50_ms,
+            summary.proc_p99_ms,
+            summary.latency_ms,
+            shared.in_overflow.load(Ordering::Relaxed),
+            shared.out_underruns.load(Ordering::Relaxed),
+            shared.drift_drops.load(Ordering::Relaxed),
+        );
+        if let Some(p) = &opts.record_raw {
+            eprintln!("wrote {}", p.display());
+        }
+        if let Some(p) = &opts.record_denoised {
+            eprintln!("wrote {}", p.display());
+        }
     }
     Ok(())
 }
@@ -935,5 +1223,31 @@ mod tests {
     fn name_match_ignores_case() {
         assert_eq!(pick_device("nvidia", "output", &table(false)), Ok(1));
         assert_eq!(pick_device("ELGATO 4K", "input", &table(true)), Ok(2));
+    }
+
+    #[test]
+    fn session_recording_paths_live_under_recording_dir() {
+        let (raw, den) = super::session_recording_paths();
+        let dir = super::recording_dir();
+        assert!(raw.starts_with(&dir), "{raw:?} not under {dir:?}");
+        assert!(den.starts_with(&dir), "{den:?} not under {dir:?}");
+        assert!(raw
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .ends_with("-raw.wav"));
+        assert!(den
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .ends_with("-denoised.wav"));
+    }
+
+    #[test]
+    fn civil_from_days_unix_epoch() {
+        assert_eq!(super::civil_from_days(0), (1970, 1, 1));
+        assert_eq!(super::civil_from_days(1), (1970, 1, 2));
+        // 2000-01-01 = 10957 days after epoch.
+        assert_eq!(super::civil_from_days(10_957), (2000, 1, 1));
     }
 }

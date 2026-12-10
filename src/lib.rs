@@ -7,6 +7,8 @@ pub mod bench;
 pub mod constants;
 pub mod denoise;
 pub mod dsp;
+#[cfg(feature = "gui")]
+pub mod gui;
 pub mod models;
 pub mod realtime;
 pub mod report;

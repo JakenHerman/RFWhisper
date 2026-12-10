@@ -46,7 +46,7 @@ RFWhisper is a **fully local, open-source, real-time ML-powered noise-reduction 
 > - It has been measured on synthetic fixtures and a laptop mic. It **has not
 >   yet been validated on real on-air ham recordings.** That's the most useful
 >   thing a beta tester can do: see [Beta testing](#beta-testing).
-> - CLI only. The GUI is planned ([#18](https://github.com/JakenHerman/RFWhisper/issues/18)).
+> - CLI is the primary path; a minimal GUI ships behind `--features gui` ([#18](https://github.com/JakenHerman/RFWhisper/issues/18)).
 
 ---
 
@@ -113,7 +113,7 @@ And because it's **local-first** and **open-source (GPLv3)**, you can:
 - [ ] Validation on real on-air recordings: SNR gain (A1), FT8 decode non-regression (A2), CW transients (A3). See [#47](https://github.com/JakenHerman/RFWhisper/issues/47) / [#68](https://github.com/JakenHerman/RFWhisper/issues/68)
 - [ ] Hardware loopback latency measurement (A4) — [#15](https://github.com/JakenHerman/RFWhisper/issues/15) / [#22](https://github.com/JakenHerman/RFWhisper/issues/22)
 - [ ] RNNoise fallback for ultra-low-power devices (RPi Zero 2, old laptops) — [#11](https://github.com/JakenHerman/RFWhisper/issues/11)
-- [ ] Minimal GUI with A/B toggle — [#18](https://github.com/JakenHerman/RFWhisper/issues/18) (`rfwhisper gui` currently prints a pointer)
+- [x] Minimal GUI with A/B toggle — [#18](https://github.com/JakenHerman/RFWhisper/issues/18) (`cargo run --features gui -- gui`)
 - [ ] Raspberry Pi 5 verified
 - [ ] Ham-noise fine-tuned model (v0.5 pipeline; the beta uses stock DeepFilterNet3)
 
@@ -269,10 +269,16 @@ to hide the status line. Virtual cable setup per OS:
 
 ### GUI
 
-Not built yet — `rfwhisper gui` prints a pointer to `denoise-live`. Device picker,
-A/B bypass, dual-stream recording, and live telemetry are all in `denoise-live`
-today; the window around them is
-[#18](https://github.com/JakenHerman/RFWhisper/issues/18) and the v0.4 GUI epic
+Minimal v0.1 window ([#18](https://github.com/JakenHerman/RFWhisper/issues/18)) —
+device picker, model dropdown, Start/Stop, big A/B bypass (**Space**), optional
+dual-stream recording into `~/rfwhisper-recordings/`, and live telemetry:
+
+```bash
+cargo run --release --features gui -- gui
+```
+
+Build without `--features gui` and `rfwhisper gui` exits with a rebuild hint;
+`denoise-live` remains the headless path. Waterfalls / docks are v0.4
 ([#70](https://github.com/JakenHerman/RFWhisper/issues/70)–[#78](https://github.com/JakenHerman/RFWhisper/issues/78)).
 
 ### Beta testing

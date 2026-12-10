@@ -4,4 +4,7 @@
 pub mod pipeline;
 pub mod processor;
 
-pub use processor::{list_devices, stream_denoise, LiveOptions, RealtimeError};
+pub use processor::{
+    enumerate_devices, list_devices, recording_dir, session_recording_paths, stream_denoise,
+    AudioDevice, LiveHandle, LiveOptions, LiveTelemetry, RealtimeError,
+};

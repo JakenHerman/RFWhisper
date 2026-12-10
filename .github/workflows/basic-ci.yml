@@ -39,10 +39,12 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      - name: Install ALSA headers (cpal build dep on Linux)
+      - name: Install ALSA / GUI headers (cpal + egui on Linux)
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libasound2-dev
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev libxcb-render0-dev libxcb-shape0-dev \
+            libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-0
 
       - uses: Swatinem/rust-cache@v2
 
@@ -51,6 +53,9 @@ jobs:
 
       - name: clippy (deny warnings)
         run: cargo clippy --no-default-features --all-targets -- -D warnings
+
+      - name: clippy with gui feature (#18)
+        run: cargo clippy --no-default-features --features gui --all-targets -- -D warnings
 
   # ---------------------------------------------------------------------------
   # Unit tests across a cross-platform matrix. Criterion A7 (v0.1).
@@ -70,16 +75,22 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Install ALSA headers (Linux)
+      - name: Install ALSA / GUI headers (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libasound2-dev
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev libxcb-render0-dev libxcb-shape0-dev \
+            libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-0
 
       - uses: Swatinem/rust-cache@v2
 
       - name: Unit + integration tests
         run: cargo test --no-default-features --all-targets
+
+      - name: Unit tests with gui feature (Linux)
+        if: runner.os == 'Linux'
+        run: cargo test --no-default-features --features gui --lib
 
   # ---------------------------------------------------------------------------
   # Audio quality acceptance gates. These map 1:1 to ROADMAP.md criteria.
