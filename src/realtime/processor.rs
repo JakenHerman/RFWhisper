@@ -101,9 +101,49 @@ fn supports(dev: &cpal::Device, want_input: bool) -> bool {
     }
 }
 
-/// Resolve `--in` / `--out`: absent → system default; a number → the index
-/// printed by `rfwhisper audio list`; anything else → the first device (with
-/// the right direction) whose name contains it, case-insensitively.
+/// Pick the device for a `--in` / `--out` spec. `devices` is the
+/// `rfwhisper audio list` table in order: each device's name and whether it
+/// supports the wanted direction (`dir` is "input" or "output", for messages).
+///
+/// A number is the list index when a device has that index. Otherwise the spec
+/// is matched against names: the first device with the right direction whose
+/// name contains it, case-insensitively. A number that isn't a valid index is
+/// matched as a name too, because hosts do report numeric names (Windows calls
+/// one NVIDIA HDMI output "2779 (NVIDIA High Definition Audio)").
+///
+/// Returns the chosen index, or an error message for the operator.
+fn pick_device(spec: &str, dir: &str, devices: &[(String, bool)]) -> Result<usize, String> {
+    let find_by_name = |needle: &str| {
+        let needle = needle.to_lowercase();
+        devices
+            .iter()
+            .position(|(name, ok)| *ok && name.to_lowercase().contains(&needle))
+    };
+    let Ok(i) = spec.trim().parse::<usize>() else {
+        return find_by_name(spec).ok_or_else(|| {
+            format!("no {dir} device whose name contains {spec:?}; run `rfwhisper audio list`")
+        });
+    };
+    if let Some((name, ok)) = devices.get(i) {
+        return if *ok {
+            Ok(i)
+        } else {
+            Err(format!(
+                "device {i} ({name}) has no {dir} channels; run `rfwhisper audio list`"
+            ))
+        };
+    }
+    let digits = spec.trim();
+    find_by_name(digits).ok_or_else(|| {
+        format!(
+            "no device with index {i} and no {dir} device whose name contains {digits:?}; \
+             run `rfwhisper audio list`"
+        )
+    })
+}
+
+/// Resolve `--in` / `--out`: absent → system default; otherwise an index or
+/// part of a device name, as [`pick_device`] describes.
 fn resolve_device(
     host: &cpal::Host,
     spec: Option<&str>,
@@ -123,30 +163,14 @@ fn resolve_device(
             ))
         });
     };
-    let devices: Vec<cpal::Device> = host.devices().map_err(dev_err)?.collect();
-    if let Ok(i) = spec.trim().parse::<usize>() {
-        let dev = devices.into_iter().nth(i).ok_or_else(|| {
-            RealtimeError::Device(format!(
-                "no device with index {i}; run `rfwhisper audio list`"
-            ))
-        })?;
-        if !supports(&dev, want_input) {
-            return Err(RealtimeError::Device(format!(
-                "device {i} ({}) has no {dir} channels; run `rfwhisper audio list`",
-                device_name(&dev)
-            )));
-        }
-        return Ok(dev);
-    }
-    let needle = spec.to_lowercase();
-    devices
-        .into_iter()
-        .find(|d| supports(d, want_input) && device_name(d).to_lowercase().contains(&needle))
-        .ok_or_else(|| {
-            RealtimeError::Device(format!(
-                "no {dir} device whose name contains {spec:?}; run `rfwhisper audio list`"
-            ))
-        })
+    let mut devices: Vec<cpal::Device> = host.devices().map_err(dev_err)?.collect();
+    let table: Vec<(String, bool)> = devices
+        .iter()
+        .map(|d| (device_name(d), supports(d, want_input)))
+        .collect();
+    let i = pick_device(spec, dir, &table).map_err(RealtimeError::Device)?;
+    // `pick_device` only returns indices into `table`, which mirrors `devices`.
+    Ok(devices.swap_remove(i))
 }
 
 /// Print the device table (`rfwhisper audio list`).
@@ -818,4 +842,98 @@ pub fn stream_denoise(opts: &LiveOptions) -> Result<(), RealtimeError> {
         eprintln!("wrote {}", p.display());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    //! `--in` / `--out` device selection (refs A8: routing audio to a named
+    //! device or virtual cable has to work with the names hosts really report).
+
+    use super::pick_device;
+
+    /// `rfwhisper audio list` from a Windows 11 (WASAPI) report on PR #126:
+    /// (name, has input, has output).
+    const WASAPI: [(&str, bool, bool); 3] = [
+        ("Realtek Digital Output (Realtek(R) Audio)", false, true),
+        ("2779 (NVIDIA High Definition Audio)", false, true),
+        ("Elgato 4K Pro Audio (2- Elgato 4K Pro)", true, false),
+    ];
+
+    /// The table `resolve_device` would build for one direction.
+    fn table(want_input: bool) -> Vec<(String, bool)> {
+        WASAPI
+            .iter()
+            .map(|&(name, has_in, has_out)| {
+                (name.to_string(), if want_input { has_in } else { has_out })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn number_that_is_not_an_index_matches_a_name() {
+        // `denoise-live --in "Elgato" --out "2779"`
+        assert_eq!(pick_device("Elgato", "input", &table(true)), Ok(2));
+        assert_eq!(pick_device("2779", "output", &table(false)), Ok(1));
+    }
+
+    #[test]
+    fn valid_index_wins_over_a_name_match() {
+        let outs = vec![
+            ("Speakers 1".to_string(), true),
+            ("Headphones".to_string(), true),
+        ];
+        assert_eq!(pick_device("1", "output", &outs), Ok(1));
+        assert_eq!(pick_device(" 0 ", "output", &table(false)), Ok(0));
+    }
+
+    #[test]
+    fn valid_index_without_the_direction_is_an_error() {
+        assert_eq!(
+            pick_device("2", "output", &table(false)),
+            Err(
+                "device 2 (Elgato 4K Pro Audio (2- Elgato 4K Pro)) has no output channels; \
+                 run `rfwhisper audio list`"
+                    .to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn number_matching_neither_names_both_attempts() {
+        assert_eq!(
+            pick_device("9999", "output", &table(false)),
+            Err(
+                "no device with index 9999 and no output device whose name contains \"9999\"; \
+                 run `rfwhisper audio list`"
+                    .to_string()
+            )
+        );
+        // A name match on a device without the wanted direction doesn't count.
+        assert_eq!(
+            pick_device("2779", "input", &table(true)),
+            Err(
+                "no device with index 2779 and no input device whose name contains \"2779\"; \
+                 run `rfwhisper audio list`"
+                    .to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn name_match_needs_the_direction() {
+        assert_eq!(pick_device("Realtek", "output", &table(false)), Ok(0));
+        assert_eq!(
+            pick_device("Elgato", "output", &table(false)),
+            Err(
+                "no output device whose name contains \"Elgato\"; run `rfwhisper audio list`"
+                    .to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn name_match_ignores_case() {
+        assert_eq!(pick_device("nvidia", "output", &table(false)), Ok(1));
+        assert_eq!(pick_device("ELGATO 4K", "input", &table(true)), Ok(2));
+    }
 }

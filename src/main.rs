@@ -264,11 +264,13 @@ struct DenoiseArgs {
 #[derive(Args)]
 struct DenoiseLiveArgs {
     /// Input device: index from `rfwhisper audio list`, or part of its name
-    /// (e.g. "USB Audio CODEC"). System default when omitted.
+    /// (e.g. "USB Audio CODEC"); a number that isn't a valid index is matched
+    /// as a name. System default when omitted.
     #[arg(long = "in")]
     in_dev: Option<String>,
     /// Output device: index or part of its name (e.g. "CABLE Input",
-    /// "BlackHole"). System default when omitted.
+    /// "BlackHole"); a number that isn't a valid index is matched as a name.
+    /// System default when omitted.
     #[arg(long = "out")]
     out_dev: Option<String>,
     /// deepfilternet3 (voice) | passthrough (no processing; digital modes) |
