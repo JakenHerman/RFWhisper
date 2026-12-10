@@ -7,7 +7,7 @@ description: Install RFWhisper on macOS (Intel or Apple Silicon).
 
 # Install on macOS
 
-Built and unit-tested in CI on Apple Silicon (macos-14). The beta has been run live on an Apple Silicon laptop; Intel Macs should work but are untested.
+Built and unit-tested in CI on Apple Silicon (macos-15). The beta has been run live on an Apple Silicon laptop; Intel Macs should work but are untested.
 
 ## 1. Install Homebrew (if needed)
 

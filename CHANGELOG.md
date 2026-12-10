@@ -51,8 +51,8 @@ First beta. The neural denoiser ships and runs in real time.
   (sqrt-Hann windows that sum to 1.0) with a running noise estimate.
 - `rfwhisper samples synth --preset …` no longer also requires `--kind`.
 - `bench latency` / `bench rtf` default to `deepfilternet3`.
-- CI: macOS jobs moved off the retired `macos-13` image; the nightly gate lane
-  no longer swallows gate failures.
+- CI: macOS jobs moved off the retired `macos-13` and `macos-14` images to
+  `macos-15`; the nightly gate lane no longer swallows gate failures.
 
 ### Fixed
 

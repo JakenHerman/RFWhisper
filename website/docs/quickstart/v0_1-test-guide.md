@@ -31,7 +31,7 @@ yet; its issue link is the source of truth.
 | A4 | End-to-end latency (p99) | &lt; 100 ms | 🟡 pipeline ≈ 40 ms; live estimate ≈ 75 ms; hardware loopback pending ([#22](https://github.com/JakenHerman/RFWhisper/issues/22), [#15](https://github.com/JakenHerman/RFWhisper/issues/15)) |
 | A5 | Real-time factor | &lt; 0.5 on reference CPU | ✅ **implemented + passing** ([#23](https://github.com/JakenHerman/RFWhisper/issues/23)) |
 | A6 | No-op sanity (clean → clean) | PESQ drop ≤ 0.3, STOI ≤ 0.02 | ⏳ in progress ([#24](https://github.com/JakenHerman/RFWhisper/issues/24)) |
-| A7 | Cross-platform build | green on Linux / macOS / Windows | ✅ CI matrix (ubuntu-22.04, macos-14, windows-2022) |
+| A7 | Cross-platform build | green on Linux / macOS / Windows | ✅ CI matrix (ubuntu-22.04, macos-15, windows-2022) |
 | A8 | Virtual-cable routing docs | beginner routes in ≤ 10 min | 🟡 [guide written](../hardware/virtual-cables); needs a timed beginner walkthrough ([#4](https://github.com/JakenHerman/RFWhisper/issues/4)) |
 
 ## How the gates run
@@ -121,7 +121,7 @@ wiring — they just can't judge a neural speech model.
 
 ## A7 — cross-platform build ✅
 
-Every push and PR builds and unit-tests on the CI matrix (ubuntu-22.04, macos-14,
+Every push and PR builds and unit-tests on the CI matrix (ubuntu-22.04, macos-15,
 windows-2022), and a separate job clippies and tests the full DeepFilterNet3 build
 and runs the A5 gate. The nightly `audio-quality` job additionally runs every
 acceptance gate.
