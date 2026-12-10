@@ -5,9 +5,9 @@ Refs: roadmap **C4**, issues [#51](https://github.com/JakenHerman/RFWhisper/issu
 [#52](https://github.com/JakenHerman/RFWhisper/issues/52) (YAML),
 [#53](https://github.com/JakenHerman/RFWhisper/issues/53) (`--profile`).
 
-Live `StreamPipeline` notch insertion is **#59** (follow-up). Offline
-`rfwhisper denoise --profile …` already runs the adaptive notch before the NN
-when the profile has `notch_enable: true`.
+Both offline `rfwhisper denoise --profile …` and live `denoise-live` /
+`StreamPipeline` run the adaptive notch **before** the NN when the profile has
+`notch_enable: true` (#58 / #59).
 
 ## Packaged profiles
 
@@ -18,7 +18,7 @@ when the profile has `notch_enable: true`.
 | `cw` | on | Birdie kill; long hold so keying does not lock |
 | `ft8` / `ft4` / `rtty` | **off** | Tones *are* the signal |
 | `am` | on | Broadcast / AM voice |
-| `fm-narrow` / `fm-wide` | on | Sets `deemphasis_us` (applied when #59 lands) |
+| `fm-narrow` / `fm-wide` | on | Sets `deemphasis_us` (filter stage still TODO) |
 | `vhf-ssb` | on | Same formant care as HF SSB |
 
 Override any name by dropping `<name>.yaml` in
@@ -172,22 +172,45 @@ PY
 
 **PASS if:** the script prints `PASS`, CW attenuation ≥ 25 dB, FT8 ≈ 0 dB.
 
-### 5. Live telemetry shows the profile (needs a sound device)
+### 5. Live pipeline notch (#59) — unit tests (no sound card)
 
 ```bash
-cargo run -- denoise-live --profile cw --duration 2 --model passthrough
+cargo test --lib realtime::pipeline -- --nocapture
 ```
 
-**PASS if:** startup banner contains `profile: cw`, and the once-per-second
-line contains `profile=cw`.
+**PASS if:**
 
-If you have no audio device in this environment, step 5 is N/A — steps 1–4
-are sufficient to verify notch + profiles offline.
+- `notch_in_pipeline_kills_birdie_with_passthrough` prints atten **≥ 30 dB**
+- `notch_adds_under_5ms_proc_budget_vs_baseline` prints a p99 delta **≤ 5 ms**
+  and algorithmic latency unchanged
 
-### 6. Lint
+### 6. Live telemetry (needs a sound device)
+
+Play a strong birdie into your input (or loop `/tmp/rw-birdie.wav` via a
+virtual cable), then:
+
+```bash
+cargo run -- denoise-live --profile cw --duration 5 --model passthrough
+```
+
+**What you should see**
+
+- Banner: `profile: cw  notch=on (bw=…)`
+- Telemetry: `profile=cw notch=[700Hz/…dB]` once locked (or `notch=on` before lock)
+
+**What you should hear**
+
+- With `--model passthrough` and CW profile: the 700 Hz birdie **drops** after
+  ~hold_ms (CW default 200 ms). Press `b` + Enter (bypass): birdie returns
+  (raw is pre-notch). Press `b` again: birdie notches out again.
+- Same command with `--profile ft8`: birdie stays — notch is off for digi modes.
+
+If you have no audio device, steps 1–5 are enough; step 6 is N/A.
+
+### 7. Lint
 
 ```bash
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
-cargo test --lib dsp::notch profiles
+cargo test --lib dsp::notch profiles realtime::pipeline
 ```

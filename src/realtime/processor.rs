@@ -56,9 +56,8 @@ pub struct LiveOptions {
     /// Output device: index or part of its name (e.g. "CABLE", "BlackHole").
     pub output: Option<String>,
     pub model: String,
-    /// Mode profile name (`default`, `ssb`, `cw`, …). Logged in telemetry (#53).
-    /// Notch insertion into [`StreamPipeline`] lands in #59; profile still
-    /// selects blocksize overrides and appears on the stderr line.
+    /// Mode profile name (`default`, `ssb`, `cw`, …). Drives the live
+    /// adaptive notch (#59) and appears in telemetry (#53).
     pub profile: String,
     /// Processing block in input-rate samples (the worker waits for this much).
     pub blocksize: usize,
@@ -980,7 +979,19 @@ fn run_duplex(
                     });
                 }
             };
-            let mut pipe = StreamPipeline::new(engine, sr_in, sr_out);
+            // Profile → notch config at the engine's native rate (#59).
+            let notch_cfg = match crate::profiles::load(&profile_name) {
+                Ok(p) => p.notch_config(engine.native_sr()),
+                Err(e) => {
+                    eprintln!("warning: profile {profile_name:?} for notch: {e}; notch off");
+                    crate::dsp::notch::AdaptiveNotchConfig {
+                        enable: false,
+                        sample_rate: engine.native_sr(),
+                        ..crate::dsp::notch::AdaptiveNotchConfig::default()
+                    }
+                }
+            };
+            let mut pipe = StreamPipeline::with_notch(engine, sr_in, sr_out, notch_cfg);
             // Warm-up: the first inferences are slow (graph planning, caches).
             // Pay that before the streams start, not as an audible dropout.
             let mut scratch = Vec::with_capacity(sr_out as usize);
@@ -1115,11 +1126,26 @@ fn run_duplex(
                         .store((lat_ms * 10.0).round() as u64, Ordering::Relaxed);
                     if !quiet {
                         let mode = if pipe.bypass() { "BYPASS " } else { "DENOISE" };
+                        let notch_txt = if pipe.notch_enabled() {
+                            let slots: Vec<String> = pipe
+                                .notch_slots()
+                                .iter()
+                                .filter(|s| s.active)
+                                .map(|s| format!("{:.0}Hz/{:.0}dB", s.freq_hz, s.atten_db))
+                                .collect();
+                            if slots.is_empty() {
+                                "notch=on".to_string()
+                            } else {
+                                format!("notch=[{}]", slots.join(" "))
+                            }
+                        } else {
+                            "notch=off".to_string()
+                        };
                         eprintln!(
-                            "[{:>5.0}s] {mode} {} | profile={profile_name} | latency ~{lat_ms:.0} ms \
-                             (devices {dev_ms:.0} + buffers {queue_ms:.0} + dsp {dsp_ms:.0}) | \
-                             proc p50 {p50:.1} ms p99 {p99:.1} ms | load {:.0}% | in-drops {} \
-                             underruns {} drift-drops {}",
+                            "[{:>5.0}s] {mode} {} | profile={profile_name} {notch_txt} | \
+                             latency ~{lat_ms:.0} ms (devices {dev_ms:.0} + buffers {queue_ms:.0} \
+                             + dsp {dsp_ms:.0}) | proc p50 {p50:.1} ms p99 {p99:.1} ms | \
+                             load {:.0}% | in-drops {} underruns {} drift-drops {}",
                             started.elapsed().as_secs_f64(),
                             pipe.engine_name(),
                             load * 100.0,
@@ -1199,11 +1225,19 @@ fn run_duplex(
         );
         eprintln!("  output: {out_name}  ({sr_out} Hz, {out_channels} ch)");
         eprintln!("  model : {engine_name}  (algorithmic latency {chain_ms:.1} ms)");
-        eprintln!(
-            "  profile: {}  (notch wiring into the live pipeline is #59; \
-             offline `denoise --profile` already applies the notch)",
-            opts.profile
-        );
+        let notch_state = crate::profiles::load(&opts.profile)
+            .map(|p| {
+                if p.notch_enable {
+                    format!(
+                        "on (bw={:.0} Hz, hold={:.0} ms, gate={:.0} dB)",
+                        p.notch_bandwidth_hz, p.notch_hold_ms, p.notch_detect_snr_db
+                    )
+                } else {
+                    "off".into()
+                }
+            })
+            .unwrap_or_else(|_| "off (profile missing)".into());
+        eprintln!("  profile: {}  notch={notch_state}", opts.profile);
         if let Some(p) = &opts.record_raw {
             eprintln!("  record raw      → {}", p.display());
         }
