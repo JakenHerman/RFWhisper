@@ -9,7 +9,7 @@
   demo\make-report.ps1 noisy.wav clean.wav    # with a reference => measured SNR gain
 
   Output lands in demo\out\: cleaned.wav, report.json, report.html
-  Open report.html in any browser — it is fully offline.
+  Open report.html in any browser - it is fully offline.
 #>
 param(
   [string]$Noisy,
@@ -41,7 +41,7 @@ if (-not $Noisy) {
   if (-not (Test-Path $Noisy)) { Invoke-WebRequest "$DfnRaw/noisy_snr0.wav" -OutFile $Noisy }
   if (-not (Test-Path $Clean)) { Invoke-WebRequest "$DfnRaw/clean_freesound_33711.wav" -OutFile $Clean }
   Write-Host "    Using DeepFilterNet's demo clip (real speech). Swap in your own"
-  Write-Host "    recording once you have one — see samples/README.md."
+  Write-Host "    recording once you have one - see samples/README.md."
 }
 
 $refArgs = @()
