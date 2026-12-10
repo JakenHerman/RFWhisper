@@ -46,6 +46,14 @@ RPi Zero 2 W ships with RNNoise (not DFN3) and has a separate, looser budget.
 
 # v0.1 — Audio-Only Denoiser → Virtual Cable
 
+> **Status (2026-11-25): beta — `v0.1.0-beta.1`.** Real-time DeepFilterNet3
+> (`denoise-live`, A/B bypass, before/after recording, telemetry) ships.
+> A5 ✅ (RTF ≈ 0.02) · A7 ✅ (CI matrix) · A4 🟡 (pipeline ≈ 40 ms, live
+> estimate ≈ 75 ms; hardware loopback pending) · A8 🟡 (guide written, timed
+> walkthrough pending) · A1 / A2 / A3 / A6 ⏳ need real on-air recordings. The
+> stock speech model removes CW / digital-mode tones, so those modes use
+> `--model passthrough` until the v0.3 profiles. See [CHANGELOG.md](https://github.com/JakenHerman/RFWhisper/blob/master/CHANGELOG.md).
+
 **Theme:** Prove the core value proposition with the smallest possible surface area. One executable, one model, one virtual cable, demonstrably better copy.
 
 ## Scope
@@ -92,7 +100,7 @@ RPi Zero 2 W ships with RNNoise (not DFN3) and has a separate, looser budget.
 | A4  | End-to-end latency (p99)             | `gate_latency_probe` with impulse train                                      | **< 100 ms** on i5-8xxx / M1 / RPi 5                       |
 | A5  | Real-time factor (RTF)               | DFN3 CPU-only on target hardware                                             | **RTF < 0.5** (headroom for other tasks)                   |
 | A6  | No-op sanity (clean in → clean out)  | PESQ / STOI on clean speech                                                  | PESQ drop ≤ 0.3, STOI drop ≤ 0.02                          |
-| A7  | Cross-platform install               | CI matrix build + smoke test                                                 | Green on ubuntu-22.04, macos-13, windows-2022              |
+| A7  | Cross-platform install               | CI matrix build + smoke test                                                 | Green on ubuntu-22.04, macos-15, windows-2022              |
 | A8  | Virtual cable routing docs           | Manual verification checklist                                                | A beginner can get audio routed to WSJT-X in ≤ 10 minutes  |
 
 
