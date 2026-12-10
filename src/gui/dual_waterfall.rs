@@ -296,15 +296,24 @@ impl DualWaterfall {
             }
             ui.separator();
             ui.label("Palette");
-            for kind in PaletteKind::ALL {
-                if ui
-                    .selectable_label(self.palette == kind, kind.label())
-                    .on_hover_text(kind.id())
-                    .clicked()
-                {
-                    self.set_palette(kind);
+            // Diff paints its own magenta |ΔdB| ramp — palette does not apply.
+            let palette_enabled = self.layout != DualLayout::Diff;
+            ui.add_enabled_ui(palette_enabled, |ui| {
+                for kind in PaletteKind::ALL {
+                    let tip = if palette_enabled {
+                        kind.id()
+                    } else {
+                        "Palette applies to Side by side / Stacked only"
+                    };
+                    if ui
+                        .selectable_label(self.palette == kind, kind.label())
+                        .on_hover_text(tip)
+                        .clicked()
+                    {
+                        self.set_palette(kind);
+                    }
                 }
-            }
+            });
         });
         ui.horizontal(|ui| {
             ui.label("Range (dB)");
@@ -316,9 +325,13 @@ impl DualWaterfall {
                 self.set_dynamic_range_db(db);
             }
             ui.separator();
+            let palette_note = if self.layout == DualLayout::Diff {
+                "diff magenta"
+            } else {
+                self.palette.label()
+            };
             ui.weak(format!(
-                "{} · scroll {} · wheel/drag sync both · #73",
-                self.palette.label(),
+                "{palette_note} · scroll {} · wheel/drag sync both · #73",
                 self.scroll_back
             ));
         });
