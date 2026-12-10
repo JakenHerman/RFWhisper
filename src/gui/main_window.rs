@@ -8,6 +8,7 @@ use eframe::egui::{self, Color32, RichText, Vec2};
 
 use crate::constants::DEFAULT_BLOCKSIZE;
 use crate::denoise::MODEL_NAMES;
+use crate::gui::waterfall::{WaterfallConfig, WaterfallWidget};
 use crate::realtime::{
     enumerate_devices, recording_dir, session_recording_paths, AudioDevice, LiveHandle,
     LiveOptions, LiveTelemetry,
@@ -78,6 +79,10 @@ pub struct MainWindow {
     show_about: bool,
     /// Pending theme applied on the next frame (menus mutate state mid-frame).
     pending_theme: Option<ThemeKind>,
+    /// Scrolling spectrogram (#71 / ADR 0003).
+    waterfall: WaterfallWidget,
+    /// Scratch buffer for [`LiveHandle::drain_monitor`].
+    monitor_scratch: Vec<f32>,
 }
 
 impl MainWindow {
@@ -115,6 +120,8 @@ impl MainWindow {
             telemetry: LiveTelemetry::default(),
             show_about: false,
             pending_theme: None,
+            waterfall: WaterfallWidget::new(WaterfallConfig::default()),
+            monitor_scratch: Vec::new(),
         }
     }
 
@@ -356,22 +363,30 @@ impl MainWindow {
         ui.label("Telemetry status bar (placeholder)");
     }
 
-    fn waterfall_dock(ui: &mut egui::Ui) {
+    fn waterfall_dock(&mut self, ui: &mut egui::Ui) {
         // Named heading is the AccessKit label egui_kittest looks up.
         ui.heading("Waterfall");
         ui.label("Dock: waterfall");
         ui.separator();
-        ui.label("Dual before/after spectrogram lands in #71–#73 (egui painter per ADR 0003).");
-        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.weak(format!(
+                "STFT {} @ {} Hz · range {:.0} dB · wheel = dynamic range · drag = time scroll · ADR 0003",
+                self.waterfall.ring().config().n_fft,
+                self.waterfall.ring().config().sample_rate,
+                self.waterfall.ring().config().dynamic_range_db
+            ));
+        });
+        ui.add_space(4.0);
         egui::Frame::NONE
             .fill(ui.visuals().extreme_bg_color)
             .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
-            .inner_margin(12.0)
+            .inner_margin(4.0)
             .show(ui, |ui| {
-                ui.set_min_size(Vec2::new(ui.available_width(), 160.0));
-                ui.centered_and_justified(|ui| {
-                    ui.label(RichText::new("waterfall placeholder").weak());
-                });
+                ui.set_min_size(Vec2::new(
+                    ui.available_width(),
+                    ui.available_height().max(180.0),
+                ));
+                self.waterfall.ui(ui);
             });
     }
 
@@ -501,10 +516,23 @@ impl eframe::App for MainWindow {
 
         if let Some(s) = self.session.as_ref() {
             self.telemetry = s.telemetry();
+            s.drain_monitor(&mut self.monitor_scratch);
+            if !self.monitor_scratch.is_empty() {
+                self.waterfall.demo_when_idle = false;
+                self.waterfall.push_samples(&self.monitor_scratch);
+            }
             if !self.telemetry.running {
                 self.stop_session();
             } else {
-                ctx.request_repaint_after(std::time::Duration::from_millis(200));
+                ctx.request_repaint_after(std::time::Duration::from_millis(16));
+            }
+        } else {
+            // Idle chirp lives in WaterfallWidget::ui (seed frames only). Continuous
+            // live animation is opt-in via repaint when the dock is visible so a
+            // shack laptop sees motion without a session; tests use run_steps.
+            self.waterfall.demo_when_idle = true;
+            if self.docks.waterfall {
+                ctx.request_repaint_after(std::time::Duration::from_millis(33));
             }
         }
 
@@ -540,10 +568,10 @@ impl eframe::App for MainWindow {
 
         egui::CentralPanel::default().show(ctx, |ui| {
             if self.docks.waterfall {
-                Self::waterfall_dock(ui);
+                self.waterfall_dock(ui);
             } else {
                 ui.heading("RFWhisper");
-                ui.weak("Enable View → Waterfall dock to show the spectrogram placeholder.");
+                ui.weak("Enable View → Waterfall dock to show the spectrogram.");
             }
         });
 
