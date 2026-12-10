@@ -1,0 +1,13 @@
+# CW — aggressive birdie kill; long hold so keying does not lock (refs C1).
+name: cw
+nn_aggressiveness: 0.35
+attack_ms: 2.0
+release_ms: 30.0
+notch_enable: true
+notch_bandwidth_hz: 40.0
+notch_detect_snr_db: 14.0
+notch_hold_ms: 200.0
+notch_max_carriers: 3
+audio_bandpass_hz: [200.0, 1200.0]
+deemphasis_us: null
+blocksize_override: null

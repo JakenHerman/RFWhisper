@@ -51,6 +51,8 @@ egui = { version = "0.31", optional = true, default-features = false, features =
 egui_kittest = { version = "0.31", optional = true, default-features = false, features = [
     "eframe",
 ] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_yaml = "0.9"
 
 # DeepFilterNet3 backend (feature `dfn`). Pinned to upstream's own Rust crate at
 # a release tag — crates.io only publishes the old 0.2.5 (no inference runtime),

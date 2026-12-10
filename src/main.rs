@@ -9,6 +9,7 @@ use rfwhisper::bench;
 use rfwhisper::constants::DEFAULT_BLOCKSIZE;
 use rfwhisper::denoise::select_engine;
 use rfwhisper::models::fetch;
+use rfwhisper::profiles;
 use rfwhisper::realtime;
 use rfwhisper::samples;
 
@@ -36,6 +37,11 @@ enum Command {
     },
     /// Native GUI (device picker, A/B, record, telemetry). Requires `--features gui`.
     Gui,
+    /// Mode profiles (SSB/CW/FT8/… YAML tunables).
+    Profiles {
+        #[command(subcommand)]
+        command: ProfilesCommand,
+    },
     /// Model download and verification.
     Models {
         #[command(subcommand)]
@@ -250,6 +256,9 @@ struct DenoiseArgs {
     /// deepfilternet3 (voice) | passthrough (no processing) | spectral_stub.
     #[arg(long, short, default_value = "deepfilternet3")]
     model: String,
+    /// Mode profile (`default`, `ssb`, `cw`, `ft8`, …). See `rfwhisper profiles list`.
+    #[arg(long, default_value = "default")]
+    profile: String,
     /// Clean reference WAV; when given, the report includes snr_gain_db (A1).
     #[arg(long)]
     reference: Option<PathBuf>,
@@ -277,6 +286,9 @@ struct DenoiseLiveArgs {
     /// spectral_stub (classical test path).
     #[arg(long, short, default_value = "deepfilternet3")]
     model: String,
+    /// Mode profile (`default`, `ssb`, `cw`, `ft8`, …). See `rfwhisper profiles list`.
+    #[arg(long, default_value = "default")]
+    profile: String,
     /// Processing block in input-rate samples.
     #[arg(long, default_value_t = DEFAULT_BLOCKSIZE)]
     blocksize: usize,
@@ -304,6 +316,14 @@ struct DenoiseLiveArgs {
 enum AudioCommand {
     /// List audio devices.
     List,
+}
+
+#[derive(Subcommand)]
+enum ProfilesCommand {
+    /// List packaged + user (`~/.config/rfwhisper/profiles/`) profiles.
+    List,
+    /// Print one profile as JSON (after load + validation).
+    Show { name: String },
 }
 
 #[derive(Subcommand)]
@@ -348,6 +368,7 @@ fn resolve_model(name: &str) -> String {
 }
 
 /// Exit codes per issue #16: 0 success, 2 unsupported input, 3 model load failure.
+/// Unknown `--profile` also uses 2 (#53).
 const EXIT_BAD_INPUT: u8 = 2;
 const EXIT_MODEL_FAILURE: u8 = 3;
 
@@ -373,10 +394,17 @@ fn read_mono_strict(path: &std::path::Path) -> Result<(Vec<f32>, u32), (u8, Stri
 }
 
 fn cmd_denoise(args: DenoiseArgs) -> Result<(), (u8, String)> {
-    let (mono, sr) = read_mono_strict(&args.input)?;
+    let profile = profiles::load(&args.profile).map_err(|e| (EXIT_BAD_INPUT, e.to_string()))?;
+    eprintln!(
+        "profile={} notch_enable={} nn_aggressiveness={:.2}",
+        profile.name, profile.notch_enable, profile.nn_aggressiveness
+    );
+    let (raw, sr) = read_mono_strict(&args.input)?;
+    // Pre-NN adaptive notch (#58). Live StreamPipeline insertion is #59.
+    let notched = profiles::apply_notch(&profile, &raw, sr);
     let model = resolve_model(&args.model);
     let mut eng = select_engine(&model).map_err(|e| (EXIT_MODEL_FAILURE, e.to_string()))?;
-    let (y, stats) = eng.process_file(&mono, sr);
+    let (y, stats) = eng.process_file(&notched, sr);
 
     let spec = hound::WavSpec {
         channels: 1,
@@ -410,7 +438,8 @@ fn cmd_denoise(args: DenoiseArgs) -> Result<(), (u8, String)> {
     };
 
     // snr_gain_db (A1): matched-filter gain of denoised vs noisy against the clean ref.
-    let (noisy_f64, denoised_f64) = (f64s(&mono), f64s(&y));
+    // "noisy" is the on-disk input (pre-notch) so A1 stays comparable across profiles.
+    let (noisy_f64, denoised_f64) = (f64s(&raw), f64s(&y));
     let snr_gain_db = match &clean {
         None => serde_json::Value::Null,
         Some(clean) => {
@@ -446,6 +475,8 @@ fn cmd_denoise(args: DenoiseArgs) -> Result<(), (u8, String)> {
 
     let rep = serde_json::json!({
         "model": model,
+        "profile": profile.name,
+        "notch_enable": profile.notch_enable,
         "input": args.input.display().to_string(),
         "output": args.output.display().to_string(),
         "sr": sr,
@@ -476,20 +507,56 @@ fn main() -> ExitCode {
     }
     let result: Result<i32, String> = match cli.command {
         Command::Denoise(_) => unreachable!("handled above"),
-        Command::DenoiseLive(args) => realtime::stream_denoise(&realtime::LiveOptions {
-            input: args.in_dev,
-            output: args.out_dev,
-            model: resolve_model(&args.model),
-            blocksize: args.blocksize,
-            in_channel: args.in_channel,
-            bypass: args.bypass,
-            record_raw: args.record_raw,
-            record_denoised: args.record_denoised,
-            duration: args.duration,
-            quiet: args.quiet,
-        })
-        .map(|()| 0)
-        .map_err(|e| e.to_string()),
+        Command::DenoiseLive(args) => match profiles::load(&args.profile) {
+            Err(e) => Err(e.to_string()),
+            Ok(profile) => {
+                let blocksize = match profile.blocksize_override {
+                    Some(bs) if args.blocksize == DEFAULT_BLOCKSIZE => bs,
+                    _ => args.blocksize,
+                };
+                realtime::stream_denoise(&realtime::LiveOptions {
+                    input: args.in_dev,
+                    output: args.out_dev,
+                    model: resolve_model(&args.model),
+                    profile: profile.name.clone(),
+                    blocksize,
+                    in_channel: args.in_channel,
+                    bypass: args.bypass,
+                    record_raw: args.record_raw,
+                    record_denoised: args.record_denoised,
+                    duration: args.duration,
+                    quiet: args.quiet,
+                })
+                .map(|()| 0)
+                .map_err(|e| e.to_string())
+            }
+        },
+        Command::Profiles {
+            command: ProfilesCommand::List,
+        } => {
+            for name in profiles::list_available() {
+                match profiles::load(&name) {
+                    Ok(p) => println!(
+                        "{:<12} notch={}  nn={:.2}  band={:?} Hz",
+                        p.name,
+                        if p.notch_enable { "on " } else { "off" },
+                        p.nn_aggressiveness,
+                        p.audio_bandpass_hz
+                    ),
+                    Err(e) => println!("{name:<12} (error: {e})"),
+                }
+            }
+            Ok(0)
+        }
+        Command::Profiles {
+            command: ProfilesCommand::Show { name },
+        } => match profiles::load(&name) {
+            Ok(p) => {
+                println!("{}", serde_json::to_string_pretty(&p).unwrap());
+                Ok(0)
+            }
+            Err(e) => Err(e.to_string()),
+        },
         Command::Audio {
             command: AudioCommand::List,
         } => realtime::list_devices()
@@ -567,7 +634,12 @@ fn main() -> ExitCode {
         Ok(code) => ExitCode::from(code.clamp(0, 255) as u8),
         Err(msg) => {
             eprintln!("error: {msg}");
-            ExitCode::FAILURE
+            // Unknown / malformed --profile → exit 2 (#53), same as bad input.
+            if msg.contains("unknown profile") || msg.contains("malformed profile") {
+                ExitCode::from(EXIT_BAD_INPUT)
+            } else {
+                ExitCode::FAILURE
+            }
         }
     }
 }

@@ -1,0 +1,13 @@
+# FT4 — same contract as FT8: preserve MFSK tones (refs C2).
+name: ft4
+nn_aggressiveness: 0.25
+attack_ms: 5.0
+release_ms: 40.0
+notch_enable: false
+notch_bandwidth_hz: 20.0
+notch_detect_snr_db: 30.0
+notch_hold_ms: 300.0
+notch_max_carriers: 0
+audio_bandpass_hz: [100.0, 3000.0]
+deemphasis_us: null
+blocksize_override: null

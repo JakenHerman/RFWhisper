@@ -10,6 +10,11 @@ First beta. The neural denoiser ships and runs in real time.
 
 ### Added
 
+- **Mode profiles + adaptive notch** (v0.3 start, #51/#52/#53/#58, C4): ADR 0002
+  (pure-Rust gated IIR), `src/dsp/notch.rs`, packaged YAML under `profiles/`,
+  `rfwhisper profiles list|show`, and `--profile` on `denoise` / `denoise-live`.
+  Offline `denoise` applies the notch pre-NN; live pipeline wiring is #59.
+  See [docs/profiles.md](./docs/profiles.md) for exact local test commands.
 - **Waterfall colormaps** (#73): Viridis (default), Inferno, Greyscale, and
   high-contrast mono with a Range (dB) slider; WCAG AA checks on the mono
   palette; strip preview in `docs/img/waterfall-colormaps.png`.
