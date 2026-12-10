@@ -276,12 +276,14 @@ struct Shared {
     tel_load_x1000: AtomicU64,
     tel_latency_x10: AtomicU64,
     tel_running: AtomicBool,
-    /// ~0.5 s of model-rate mono for the waterfall (lock only on worker / UI).
-    monitor: Mutex<MonitorRing>,
+    /// ~0.5 s of model-rate mono for dual waterfalls (#71 / #72).
+    monitor_raw: Mutex<MonitorRing>,
+    monitor_den: Mutex<MonitorRing>,
 }
 
 impl Default for Shared {
     fn default() -> Self {
+        let cap = crate::constants::NATIVE_DFN_SR_HZ as usize / 2;
         Self {
             stop: AtomicBool::new(false),
             bypass: AtomicBool::new(false),
@@ -294,10 +296,8 @@ impl Default for Shared {
             tel_load_x1000: AtomicU64::new(0),
             tel_latency_x10: AtomicU64::new(0),
             tel_running: AtomicBool::new(false),
-            // 0.5 s @ 48 kHz — enough for the UI to catch a slow frame.
-            monitor: Mutex::new(MonitorRing::with_capacity(
-                crate::constants::NATIVE_DFN_SR_HZ as usize / 2,
-            )),
+            monitor_raw: Mutex::new(MonitorRing::with_capacity(cap)),
+            monitor_den: Mutex::new(MonitorRing::with_capacity(cap)),
         }
     }
 }
@@ -790,9 +790,23 @@ impl LiveHandle {
         }
     }
 
-    /// Drain model-rate mono PCM for the GUI waterfall (#71). Empties the tap.
+    /// Drain model-rate raw + denoised PCM for dual waterfalls (#72).
+    pub fn drain_monitor_pair(&self, raw: &mut Vec<f32>, den: &mut Vec<f32>) {
+        if let Ok(mut ring) = self.shared.monitor_raw.lock() {
+            ring.drain_to(raw);
+        } else {
+            raw.clear();
+        }
+        if let Ok(mut ring) = self.shared.monitor_den.lock() {
+            ring.drain_to(den);
+        } else {
+            den.clear();
+        }
+    }
+
+    /// Drain denoised (or mixed legacy) mono for a single waterfall.
     pub fn drain_monitor(&self, out: &mut Vec<f32>) {
-        if let Ok(mut ring) = self.shared.monitor.lock() {
+        if let Ok(mut ring) = self.shared.monitor_den.lock() {
             ring.drain_to(out);
         } else {
             out.clear();
@@ -987,11 +1001,13 @@ fn run_duplex(
                                 .map_err(|e| RealtimeError::Record(e.to_string()))?;
                         }
                     }
-                    // GUI waterfall tap: A/B-mixed native-rate audio so the
-                    // spectrogram follows what you hear (denoise vs bypass).
-                    // Dual raw/denoised panes are #72. Overflow drops oldest.
-                    if let Ok(mut mon) = worker_shared.monitor.lock() {
-                        mon.push(pipe.last_mixed());
+                    // Dual waterfall taps (#72): raw + denoised at model rate.
+                    // Overflow drops oldest when the UI is behind.
+                    if let Ok(mut mon) = worker_shared.monitor_raw.lock() {
+                        mon.push(pipe.last_raw());
+                    }
+                    if let Ok(mut mon) = worker_shared.monitor_den.lock() {
+                        mon.push(pipe.last_denoised());
                     }
 
                     // Drift guard: if the output ring is past the high-water

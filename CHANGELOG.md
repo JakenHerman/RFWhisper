@@ -10,14 +10,17 @@ First beta. The neural denoiser ships and runs in real time.
 
 ### Added
 
+- **Dual synced waterfalls** (#72): side-by-side / stacked / diff layouts over
+  separate raw + denoised PCM taps, shared scroll + dB range + peak scale,
+  shared frequency axis, and accessible notch-marker stubs (pending #59).
 - **Waterfall renderer** (#71 / ADR 0003): preallocated STFT ring (2× visible
   height), egui `ColorImage` painter, pluggable colormap hook, mouse-wheel
   dynamic range, drag time-scroll, and a live PCM tap from `denoise-live` /
-  the GUI session. Dual sync lands in #72; named palettes in #73.
+  the GUI session. Named palettes in #73.
 - **v0.4 GUI shell** (#70): menu bar (File / Audio / Model / Profile / View / Help),
   status bar, named docks (`waterfall` / `telemetry` / `controls`), dark/light theme
   toggle, and `egui_kittest` harness coverage. Live controls from #18 live in the
-  controls dock; waterfall content is still a placeholder for #71.
+  controls dock.
 - **Minimal native GUI** (`rfwhisper gui`, feature `gui`, #18): egui/eframe
   window with input/output device pickers, model dropdown, Start/Stop, big A/B
   bypass (**Space**), optional dual WAV recording into `~/rfwhisper-recordings/`,

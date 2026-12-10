@@ -261,6 +261,7 @@ All CI-enforceable criteria run in `[.github/workflows/basic-ci.yml](./.github/w
 
 - `rfwhisper gui` (native Rust; egui)
 - Waterfall renderer (egui painter; see [`docs/adr/0003-waterfall-renderer.md`](./docs/adr/0003-waterfall-renderer.md))
+- Dual synced raw/denoised waterfalls (`src/gui/dual_waterfall.rs`, #72)
 - Metrics panel
 - Screenshots in docs
 
