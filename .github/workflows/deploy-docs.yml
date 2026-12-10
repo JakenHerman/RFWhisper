@@ -146,13 +146,24 @@ jobs:
           retention-days: 14
 
   # ---------------------------------------------------------------------------
-  # Deploy to GitHub Pages. Only on pushes to master / tags / schedule /
-  # workflow_dispatch — never on PRs.
+  # Deploy to GitHub Pages. Only from master (push, schedule, or a manual
+  # dispatch on master) or a v* tag. Never on PRs.
+  #
+  # A workflow_dispatch on any other branch still runs `build` (useful as a
+  # docs check) but skips this job, so a feature branch cannot publish the
+  # live site. The github-pages environment's deployment-branch rules also
+  # block this. The guard turns that rejection into a clean skip and keeps
+  # the site safe if those rules are ever loosened.
+  #
+  # The branch name is hardcoded on purpose: scheduled runs carry no
+  # `github.event.repository`, so `default_branch` is not available there.
   # ---------------------------------------------------------------------------
   deploy:
     name: Deploy to GitHub Pages
     needs: build
-    if: github.event_name != 'pull_request'
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-22.04
     timeout-minutes: 10
 
