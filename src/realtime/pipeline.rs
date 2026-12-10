@@ -136,4 +136,11 @@ impl StreamPipeline {
     pub fn last_denoised(&self) -> &[f32] {
         &self.enhanced
     }
+
+    /// A/B-mixed output from the last [`Self::process`] call at the native rate
+    /// — what the operator hears (before the device-rate resampler). Used by
+    /// the single waterfall tap (#71); dual raw/denoised docks are #72.
+    pub fn last_mixed(&self) -> &[f32] {
+        &self.mixed
+    }
 }

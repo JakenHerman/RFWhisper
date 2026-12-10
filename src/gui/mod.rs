@@ -5,6 +5,7 @@
 //!   (menu / status / named docks). Waterfall content lands in #71+.
 
 mod main_window;
+pub mod waterfall;
 
 pub use main_window::{DockVisibility, MainWindow, ThemeKind};
 
@@ -77,7 +78,8 @@ mod tests {
             ThemeKind::Dark.apply(&cc.egui_ctx);
             MainWindow::new()
         });
-        harness.run();
+        // Waterfall dock requests continuous repaint while idle; step instead of run.
+        harness.run_steps(3);
 
         // Headings / labels from each named dock (#70 acceptance).
         let _ = harness.get_by_label("Waterfall");
@@ -95,21 +97,21 @@ mod tests {
             ThemeKind::Dark.apply(&cc.egui_ctx);
             MainWindow::new()
         });
-        harness.run();
+        harness.run_steps(2);
         assert!(
             harness.ctx.style().visuals.dark_mode,
             "default theme should be dark"
         );
 
         harness.state_mut().set_theme(ThemeKind::Light);
-        harness.run();
+        harness.run_steps(2);
         assert!(
             !harness.ctx.style().visuals.dark_mode,
             "Light theme should clear dark_mode"
         );
 
         harness.state_mut().set_theme(ThemeKind::Dark);
-        harness.run();
+        harness.run_steps(2);
         assert!(harness.ctx.style().visuals.dark_mode);
     }
 
@@ -119,11 +121,11 @@ mod tests {
             ThemeKind::Dark.apply(&cc.egui_ctx);
             MainWindow::new()
         });
-        harness.run();
+        harness.run_steps(2);
         let _ = harness.get_by_label("Dock: waterfall");
 
         harness.state_mut().docks.waterfall = false;
-        harness.run();
+        harness.run_steps(2);
         assert!(
             harness.query_by_label("Dock: waterfall").is_none(),
             "hiding the waterfall dock should remove its AccessKit node"

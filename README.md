@@ -280,8 +280,10 @@ cargo run --release --features gui -- gui
 ```
 
 Build without `--features gui` and `rfwhisper gui` exits with a rebuild hint;
-`denoise-live` remains the headless path. Waterfall *content* is still a
-placeholder ([#71](https://github.com/JakenHerman/RFWhisper/issues/71)–[#73](https://github.com/JakenHerman/RFWhisper/issues/73)).
+`denoise-live` remains the headless path. The waterfall dock scrolls a live
+STFT via the egui painter ([#71](https://github.com/JakenHerman/RFWhisper/issues/71) /
+[ADR 0003](./docs/adr/0003-waterfall-renderer.md)); dual sync and named
+colormaps are [#72](https://github.com/JakenHerman/RFWhisper/issues/72)–[#73](https://github.com/JakenHerman/RFWhisper/issues/73).
 
 ### Beta testing
 

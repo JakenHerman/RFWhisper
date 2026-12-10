@@ -24,7 +24,7 @@ use std::io::BufRead;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::sync_channel;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -214,8 +214,51 @@ pub fn list_devices() -> Result<(), RealtimeError> {
     Ok(())
 }
 
+/// Preallocated mono PCM tap for the GUI waterfall (#71). Written on the
+/// worker thread (never the audio callback); drained by the UI.
+struct MonitorRing {
+    data: Vec<f32>,
+    cap: usize,
+    head: usize,
+    len: usize,
+}
+
+impl MonitorRing {
+    fn with_capacity(cap: usize) -> Self {
+        Self {
+            data: vec![0.0; cap.max(1)],
+            cap: cap.max(1),
+            head: 0,
+            len: 0,
+        }
+    }
+
+    fn push(&mut self, samples: &[f32]) {
+        for &s in samples {
+            let i = (self.head + self.len) % self.cap;
+            if self.len < self.cap {
+                self.data[i] = s;
+                self.len += 1;
+            } else {
+                // Overwrite oldest.
+                self.data[self.head] = s;
+                self.head = (self.head + 1) % self.cap;
+            }
+        }
+    }
+
+    fn drain_to(&mut self, out: &mut Vec<f32>) {
+        out.clear();
+        out.reserve(self.len);
+        for n in 0..self.len {
+            out.push(self.data[(self.head + n) % self.cap]);
+        }
+        self.head = 0;
+        self.len = 0;
+    }
+}
+
 /// Counters shared between the callbacks, the worker, and the main / GUI thread.
-#[derive(Default)]
 struct Shared {
     stop: AtomicBool,
     bypass: AtomicBool,
@@ -233,6 +276,30 @@ struct Shared {
     tel_load_x1000: AtomicU64,
     tel_latency_x10: AtomicU64,
     tel_running: AtomicBool,
+    /// ~0.5 s of model-rate mono for the waterfall (lock only on worker / UI).
+    monitor: Mutex<MonitorRing>,
+}
+
+impl Default for Shared {
+    fn default() -> Self {
+        Self {
+            stop: AtomicBool::new(false),
+            bypass: AtomicBool::new(false),
+            in_overflow: AtomicU64::new(0),
+            out_underruns: AtomicU64::new(0),
+            drift_drops: AtomicU64::new(0),
+            in_dev_latency_us: AtomicU64::new(0),
+            out_dev_latency_us: AtomicU64::new(0),
+            tel_proc_p99_x100: AtomicU64::new(0),
+            tel_load_x1000: AtomicU64::new(0),
+            tel_latency_x10: AtomicU64::new(0),
+            tel_running: AtomicBool::new(false),
+            // 0.5 s @ 48 kHz — enough for the UI to catch a slow frame.
+            monitor: Mutex::new(MonitorRing::with_capacity(
+                crate::constants::NATIVE_DFN_SR_HZ as usize / 2,
+            )),
+        }
+    }
 }
 
 /// Snapshot of live-session telemetry (refs #18).
@@ -723,6 +790,15 @@ impl LiveHandle {
         }
     }
 
+    /// Drain model-rate mono PCM for the GUI waterfall (#71). Empties the tap.
+    pub fn drain_monitor(&self, out: &mut Vec<f32>) {
+        if let Ok(mut ring) = self.shared.monitor.lock() {
+            ring.drain_to(out);
+        } else {
+            out.clear();
+        }
+    }
+
     pub fn stop(mut self) -> Result<(), RealtimeError> {
         self.shared.stop.store(true, Ordering::Relaxed);
         if let Some(join) = self.join.take() {
@@ -910,6 +986,12 @@ fn run_duplex(
                             w.write_sample(*v)
                                 .map_err(|e| RealtimeError::Record(e.to_string()))?;
                         }
+                    }
+                    // GUI waterfall tap: A/B-mixed native-rate audio so the
+                    // spectrogram follows what you hear (denoise vs bypass).
+                    // Dual raw/denoised panes are #72. Overflow drops oldest.
+                    if let Ok(mut mon) = worker_shared.monitor.lock() {
+                        mon.push(pipe.last_mixed());
                     }
 
                     // Drift guard: if the output ring is past the high-water

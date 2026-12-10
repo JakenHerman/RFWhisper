@@ -10,6 +10,10 @@ First beta. The neural denoiser ships and runs in real time.
 
 ### Added
 
+- **Waterfall renderer** (#71 / ADR 0003): preallocated STFT ring (2× visible
+  height), egui `ColorImage` painter, pluggable colormap hook, mouse-wheel
+  dynamic range, drag time-scroll, and a live PCM tap from `denoise-live` /
+  the GUI session. Dual sync lands in #72; named palettes in #73.
 - **v0.4 GUI shell** (#70): menu bar (File / Audio / Model / Profile / View / Help),
   status bar, named docks (`waterfall` / `telemetry` / `controls`), dark/light theme
   toggle, and `egui_kittest` harness coverage. Live controls from #18 live in the
