@@ -165,3 +165,34 @@ fn test_synth_preset_without_kind() {
     assert!(status.success());
     assert!(out.exists());
 }
+
+/// A1/A5 measurements must identify the engine that actually ran in a lean build.
+#[cfg(not(feature = "dfn"))]
+#[test]
+fn reports_actual_engine_after_fallback() {
+    let input = scratch("fallback.wav");
+    let output = scratch("fallback_out.wav");
+    let report = scratch("fallback.json");
+    let html = scratch("fallback.html");
+    write_wav(&input, 1, 48_000, 0.1);
+
+    let result = bin()
+        .args(["denoise", "-i"])
+        .arg(input)
+        .arg("-o")
+        .arg(output)
+        .arg("--report")
+        .arg(&report)
+        .arg("--spectrogram")
+        .arg(&html)
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(report).unwrap()).unwrap();
+    let printed: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(printed, saved);
+    assert_eq!(saved["model"], "spectral_stub");
+    assert!(std::fs::read_to_string(html)
+        .unwrap()
+        .contains("model <b>spectral_stub</b>"));
+}
