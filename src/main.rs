@@ -457,12 +457,13 @@ fn cmd_denoise(args: DenoiseArgs) -> Result<(), (u8, String)> {
         }
     };
 
+    let actual_model = eng.name();
     // Self-contained before/after HTML report (#115).
     let spectrogram_path = match &args.spectrogram {
         None => serde_json::Value::Null,
         Some(html_path) => {
             let data = rfwhisper::report::build_report(
-                &model,
+                actual_model,
                 &noisy_f64,
                 &denoised_f64,
                 clean.as_deref(),
@@ -475,7 +476,7 @@ fn cmd_denoise(args: DenoiseArgs) -> Result<(), (u8, String)> {
     };
 
     let rep = serde_json::json!({
-        "model": model,
+        "model": actual_model,
         "profile": profile.name,
         "notch_enable": profile.notch_enable,
         "input": args.input.display().to_string(),
